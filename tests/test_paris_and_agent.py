@@ -270,6 +270,16 @@ def test_parse_norwegian_4x4_whole_minute_pace_and_bare_city():
     assert paris_bare["length_m"] == 1000
     assert paris_bare["where"] == "jardin du luxembourg"
 
+    # Pace appearing before 4x4 ('2min par km 4x4') must never mistake 2min/km for interval duration.
+    fast_pace = parse_workout_prompt(
+        "je veux une run sur bordeaux, jcoure a 2min par km 4x4",
+        default_where="quinconces",
+        city_name="Bordeaux",
+    )
+    assert fast_pace["reps"] == 4
+    assert fast_pace["length_m"] == 2000
+    assert fast_pace["where"] == "quinconces"
+
 
 def test_adk_bare_city_where_normalizes_to_default_hub(tmp_path):
     from repeats.agent import _build_adk_tools
@@ -278,9 +288,11 @@ def test_adk_bare_city_where_normalizes_to_default_hub(tmp_path):
     try:
         captured = {"plan": None, "tracks": [], "tool_calls": []}
         tools = {fn.__name__: fn for fn in _build_adk_tools(PARIS_STORE, "Paris", mem, captured, default_where="jardin du luxembourg")}
-        res = tools["plan_session"](where="Paris", kind="intervals", length_m=1000)
+        res = tools["plan_session"](where="Paris", kind="intervals", length_m=800, duration_min=4, pace_per_km="2:00/km")
         assert res.get("spot") and "fruitier" not in res["spot"].lower()
         assert captured["tool_calls"][-1]["args"]["where"] == "jardin du luxembourg"
+        assert captured["tool_calls"][-1]["args"]["length_m"] == 2000
+        assert res["target_length_m"] == 2000
     finally:
         mem.close()
 

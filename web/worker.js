@@ -837,6 +837,22 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
   };
 }
 
+function parsePaceSeconds(paceStr) {
+  if (!paceStr) return null;
+  const low = String(paceStr).toLowerCase().trim();
+  const m = low.match(/(\d{1,2})\s*[:'m]\s*(\d{2})\b/);
+  if (m) {
+    const s = Number(m[1]) * 60 + Number(m[2]);
+    return s >= 90 && s <= 600 ? s : null;
+  }
+  const m2 = low.match(/\b(\d{1,2})\b/);
+  if (m2) {
+    const s = Number(m2[1]) * 60;
+    return s >= 90 && s <= 600 ? s : null;
+  }
+  return null;
+}
+
 function handleToolCall(name, args = {}) {
   if (name === 'get_runner_profile') return { result: getRunnerProfile(), memory: getRunnerProfile() };
   if (name === 'remember_preference') {
@@ -883,10 +899,16 @@ function handleToolCall(name, args = {}) {
     const surf = args.surface && ['any', 'paved', 'soft'].includes(args.surface)
       ? args.surface
       : (['paved', 'soft'].includes(prefs.surface) ? prefs.surface : 'any');
+    const kind = args.kind || 'intervals';
+    let lengthM = Number(args.length_m || (kind === 'long' ? 2500 : 900));
+    if (kind === 'intervals' && Number(args.duration_min) > 0 && args.pace_per_km) {
+      const paceS = parsePaceSeconds(args.pace_per_km);
+      if (paceS) lengthM = Math.max(200, Math.min(3000, Math.round((Number(args.duration_min) * 60 * 1000) / paceS)));
+    }
     const plan = answer({
       where: args.where,
-      kind: args.kind || 'intervals',
-      length: Number(args.length_m || (args.kind === 'long' ? 2500 : 900)),
+      kind,
+      length: lengthM,
       lit_priority: lit,
       surface: surf,
       reps: Number(args.reps || 0) || null,

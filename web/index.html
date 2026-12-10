@@ -1141,7 +1141,9 @@ const BROWSER_GEMINI_TOOLS = [{
         properties: {
           where: { type: 'STRING', description: 'Place name in the active zone.' },
           kind: { type: 'STRING', enum: ['intervals', 'hills', 'long'] },
-          length_m: { type: 'INTEGER', description: 'For intervals: block length (200-3000 m). For long runs (out-and-back): ONE-WAY distance = total_m / 2.' },
+          length_m: { type: 'INTEGER', description: 'For intervals: block length (200-3000 m), overridden when duration_min + pace_per_km are provided. For long runs (out-and-back): ONE-WAY distance = total_m / 2.' },
+          duration_min: { type: 'NUMBER', description: 'Optional single-interval duration in minutes (e.g. 4 for 4x4).' },
+          pace_per_km: { type: 'STRING', description: 'Optional pace per km (e.g. "2:00/km", "3:00/km", "4:15/km"). Pass with duration_min for deterministic block length.' },
           lit_priority: { type: 'BOOLEAN' },
           surface: { type: 'STRING', enum: ['any', 'paved', 'soft'] },
           reps: { type: 'INTEGER' },
@@ -1804,7 +1806,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. Always report the exact spot name and exact numbers returned by your latest plan_session tool call (never copy distances from older workouts in memory). Compute interval block length as round((duration_s / pace_s_per_km) * 1000) (e.g. 4 min at 3:00/km = 1333 m; Norwegian 4x4 = 4 reps of 4 min). For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. Always report the exact spot name and exact numbers returned by your latest plan_session tool call (never copy distances from older workouts in memory, and only mention lighting when lit_priority is true). For time-based intervals (e.g. 4x4 at 2:00/km or 4x4 min at 4:15/km), ALWAYS pass duration_min and pace_per_km to plan_session so the tool computes the exact block length deterministically. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
 
   const prevHistoryLen = browserChatContents.length;
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -1932,13 +1934,13 @@ function parseBrowserPrompt(text, prevState) {
   const prefLow = low.replace(negPrefRe, ' ').replace(/\s+/g, ' ').trim();
 
   let hasDistanceSpec = false;
-  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|'(?!\s*(?:\/|par|au)\s*km))/) || low.match(/\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b/) || low.match(/\b\d{1,2}\s*[x×]\s*([1-9]|1[0-5])\b(?!\s*(?:m|km)\b)/);
+  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')(?!\s*(?:\/|par|au)\s*km)/) || low.match(/\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b/) || low.match(/\b\d{1,2}\s*[x×]\s*([1-9]|1[0-5])\b(?!\s*(?:m|km)\b)/);
   const pace = low.match(/(\d)[:'m](\d{2})/);
   const paceWhole = pace ? null : low.match(/\b(\d)\s*(?:'|min|mn)\s*(?:\/\s*km|par\s*km|au\s*km)\b/);
   if (dur && (pace || paceWhole) && kind === 'intervals') {
     const d = Number(dur[1]) * 60;
     const p = pace ? Number(pace[1]) * 60 + Number(pace[2]) : Number(paceWhole[1]) * 60;
-    if (p >= 150 && p <= 600) { length = Math.max(200, Math.min(3000, Math.round(d * 1000 / p))); hasDistanceSpec = true; }
+    if (p >= 90 && p <= 600) { length = Math.max(200, Math.min(3000, Math.round(d * 1000 / p))); hasDistanceSpec = true; }
   } else {
     const kmM = low.match(/(\d+(?:[.,]\d+)?)\s*km\b/);
     const mM = low.match(/(?:\d+\s*[x×]\s*)?(\d{3,4})\s*m\b/);
@@ -1965,11 +1967,11 @@ function parseBrowserPrompt(text, prevState) {
 
   let zone = base.zone;
   let explicitWhere = null;
-  const locRegex = /\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,32}?)(?=\s*(?:,|\.|;|\(|\)|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|i|my|pace|prefer|always|soft|paved|trails?|run|running|avec|sans|plat|je|tu|mon|ma|mes|cour|cours|coure|allure|rythme|near|around|along|from|in|at|vers)\b|$))/g;
+  const locRegex = /\b(?:near|around|along|from|in|at|vers|sur|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,32}?)(?=\s*(?:,|\.|;|\(|\)|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|i|my|pace|prefer|always|soft|paved|trails?|run|running|avec|sans|plat|je|tu|mon|ma|mes|cour|cours|coure|allure|rythme|near|around|along|from|in|at|vers|sur)\b|$))/g;
   for (const locM of locLow.matchAll(locRegex)) {
     const cand = locM[1].trim();
     const firstWord = cand.split(/\s+/)[0] || '';
-    if (cand && !/^\d+(?::\d{2})?(?:\s*km|\s*m)?$/.test(cand) && !nonPlaceWords.has(cand) && !nonPlaceWords.has(firstWord)) {
+    if (cand && !/^\d+\s*(?:[:'x×]|min\b|mn\b|km\b|m\b|par\s*km)/.test(cand) && !/^\d+(?::\d{2})?(?:\s*km|\s*m)?$/.test(cand) && !nonPlaceWords.has(cand) && !nonPlaceWords.has(firstWord)) {
       explicitWhere = cand;
       break;
     }

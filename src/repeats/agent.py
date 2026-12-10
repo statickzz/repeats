@@ -51,12 +51,12 @@ Rules:
 - When the user asks for athletics tracks or a 400 m oval, call `find_tracks`. Note that `is_oval: true` means the track geometry is a closed loop/oval, NOT that the facility is closed to the public.
 - When planning a workout (intervals, hills, or long run):
   - If the user only names the city ("{city_name}") without a specific park or street, pass `where="{default_where}"` rather than the bare city name.
-  - For intervals, compute exact single-block distance as `round((duration_seconds / pace_seconds_per_km) * 1000)` (e.g. 4 min at 3:00/km = 1333 m; 4 min at 4:15/km = 941 m; a Norwegian 4x4 means 4 reps of 4 min).
+  - For time-based intervals (e.g. 4x4 at 2:00/km, 4x4 min at 4:15/km), ALWAYS pass `duration_min` (e.g. `4`) and `pace_per_km` (e.g. `"2:00/km"`) to `plan_session` so the tool computes the exact block length deterministically — never guess `length_m` in your head.
   - For long runs (`kind="long"`), the route is OUT-AND-BACK, so ALWAYS pass `length_m = total_distance_m / 2` (for a "10 km long run", pass `length_m=5000`, NOT `10000`).
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
-- Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` tool call — NEVER copy distances or spot names from older `recent_workouts` in runner memory.
+- Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` tool call — NEVER copy distances or spot names from older `recent_workouts` in runner memory, and only mention lighting when `lit_priority` is true.
 - Keep your reply tight and practical (2 to 4 short sentences, no long bulleted spec sheets). An interactive workout card right below your message already displays all metrics, elevation profile, avoided traffic lights, amenities, and GPX exports — so name the chosen spot, give the headline takeaway and one useful running note (lighting, surface, approach, or transit), and invite a quick adjustment if needed."""
 
 _LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
@@ -154,9 +154,9 @@ def _fuzzy_matches_city(word: str, target: str) -> bool:
 
 
 _LOC_PHRASE_RE = re.compile(
-    r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
+    r"\b(?:vers|pres de|autour de|autour du|sur|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
     r"([a-z0-9][a-z0-9 '\-]{2,36}?)"
-    r"(?=\s*(?:,|\.|;|\(|\)|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|je|tu|mon|ma|mes|cour|cours|coure|allure|rythme|with|without|flat|lit|tonight|night|evening|morning|day|and|i|my|pace|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))"
+    r"(?=\s*(?:,|\.|;|\(|\)|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|je|tu|mon|ma|mes|cour|cours|coure|allure|rythme|with|without|flat|lit|tonight|night|evening|morning|day|and|i|my|pace|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers|sur)\b|$))"
 )
 
 
@@ -171,6 +171,7 @@ def extract_location_candidates(prompt: str) -> list[str]:
             cand
             and cand not in _NON_PLACE_WORDS
             and first_word not in _NON_PLACE_WORDS
+            and not re.match(r"^\d+\s*(?:[:'x×]|min\b|mn\b|km\b|m\b|par\s*km)", cand)
             and not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand)
             and cand not in found
         ):
@@ -188,6 +189,22 @@ def _normalize_bare_city_where(where: str, city_name: str, default_where: str) -
     if len(words) == 1 and _fuzzy_matches_city(words[0], city_key):
         return default_where
     return where
+
+
+def _parse_pace_seconds(pace_per_km: str | None) -> int | None:
+    """Parse a pace string like '2:00/km', '4:15', '3\\' par km', or '2 min/km' into seconds per km."""
+    if not pace_per_km:
+        return None
+    low = _ascii_lower(str(pace_per_km)).strip()
+    m = re.search(r"(\d{1,2})\s*[:'m]\s*(\d{2})\b", low)
+    if m:
+        sec = int(m.group(1)) * 60 + int(m.group(2))
+        return sec if 90 <= sec <= 600 else None
+    m2 = re.search(r"\b(\d{1,2})\b", low)
+    if m2:
+        sec = int(m2.group(1)) * 60
+        return sec if 90 <= sec <= 600 else None
+    return None
 
 
 def _strip_negated_prefs(low: str) -> str:
@@ -241,7 +258,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
     block_note = None
     has_distance_spec = False
     dur_m = (
-        re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|'(?!\s*(?:/|par|au)\s*km))", low)
+        re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')(?!\s*(?:/|par|au)\s*km)", low)
         or re.search(r"\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b", low)
         or re.search(r"\b\d{1,2}\s*[x×]\s*([1-9]|1[0-5])\b(?!\s*(?:m|km)\b)", low)
     )
@@ -254,7 +271,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
         else:
             p_min, p_sec = int(pace_whole_m.group(1)), 0
         pace_s = p_min * 60 + p_sec
-        if 150 <= pace_s <= 600 and 30 <= duration_s <= 1800:
+        if 90 <= pace_s <= 600 and 30 <= duration_s <= 1800:
             length_m = compute_block_length(duration_s, pace_s)
             block_note = f"{dur_m.group(1)} min @ {p_min}:{p_sec:02d}/km -> {length_m} m"
             has_distance_spec = True
@@ -580,18 +597,26 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict,
         return res
 
     def plan_session(where: str, kind: str = "intervals", length_m: int = 900,
-                     lit_priority: Optional[bool] = None, surface: Optional[str] = None, reps: int = 0) -> dict:
+                     lit_priority: Optional[bool] = None, surface: Optional[str] = None, reps: int = 0,
+                     duration_min: Optional[float] = None, pace_per_km: Optional[str] = None) -> dict:
         """Plan a complete running session (intervals, hills, or long) with approach, water, toilets, tram, GPS comparison, and graph evidence.
 
         Args:
             where: Place name, street name, or 'lat,lon' in the active city.
             kind: One of 'intervals', 'hills', or 'long'.
-            length_m: Target length in metres. For intervals: single effort block (200-3000). For long runs (out-and-back): ONE-WAY distance = total_m / 2 (e.g. pass 5000 for a 10 km round-trip long run).
+            length_m: Target length in metres. For intervals: single effort block (200-3000), automatically overridden when duration_min and pace_per_km are supplied. For long runs (out-and-back): ONE-WAY distance = total_m / 2 (e.g. pass 5000 for a 10 km round-trip long run).
             lit_priority: Prioritize lit segments for night/evening runs. Omit to inherit saved runner memory.
             surface: Preferred surface: 'any', 'paved', or 'soft'. Omit to inherit saved runner memory.
             reps: Optional number of repetitions (e.g. 4 for 4x4 min, 6 for hill repeats; 0 for default).
+            duration_min: Optional single-interval effort duration in minutes (e.g. 4 for 4x4 min). Pass together with pace_per_km for exact deterministic block-length computation.
+            pace_per_km: Optional running pace per km (e.g. '2:00/km', '3:00/km', '4:15/km').
         """
         resolved_where = _normalize_bare_city_where(where, city_name, default_where)
+        eff_length_m = int(length_m)
+        if kind == "intervals" and duration_min is not None and duration_min > 0 and pace_per_km:
+            pace_s = _parse_pace_seconds(pace_per_km)
+            if pace_s is not None:
+                eff_length_m = compute_block_length(round(float(duration_min) * 60), pace_s)
         prof = memory.get_profile()
         prefs = prof.get("preferences") or {}
         avoided_names = [a["name"] for a in prof.get("avoided") or []]
@@ -599,22 +624,24 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict,
         eff_surface = surface if surface in ("any", "paved", "soft") else (prefs.get("surface") if prefs.get("surface") in ("paved", "soft") else "any")
         try:
             full = worker.run(lambda pl: pl.session(
-                resolved_where, kind=kind, length=int(length_m), geometry=True,
+                resolved_where, kind=kind, length=eff_length_m, geometry=True,
                 lit_priority=eff_lit, surface=eff_surface, include_trace=True,
                 reps=int(reps) if reps > 0 else None, avoided=avoided_names,
             ))
         except LookupError as exc:
-            captured["tool_calls"].append({"name": "plan_session", "args": {"where": resolved_where, "kind": kind, "length_m": int(length_m)}})
+            captured["tool_calls"].append({"name": "plan_session", "args": {"where": resolved_where, "kind": kind, "length_m": eff_length_m}})
             return {"error": str(exc), "hint": "Call find_place first to resolve a valid place or street name in this city."}
         captured["plan"] = full
         captured["tool_calls"].append({
             "name": "plan_session",
             "args": {
-                "where": resolved_where, "kind": kind, "length_m": int(length_m),
+                "where": resolved_where, "kind": kind, "length_m": eff_length_m,
                 "lit_priority": eff_lit, "surface": eff_surface,
             },
         })
-        return slim({k: v for k, v in full.items() if k != "trace"})
+        out = slim({k: v for k, v in full.items() if k != "trace"})
+        out["target_length_m"] = eff_length_m
+        return out
 
     def save_workout(where: str, kind: str, length_m: int, summary: str) -> dict:
         """Save a planned or completed workout into the runner's persistent Relate memory graph."""
