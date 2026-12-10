@@ -173,8 +173,41 @@ def test_mcp_server_roundtrip(tmp_path):
         assert prof["recent_workouts"][0]["place"] == "Parc du Mirail"
         tr_res = rpc(9, "tools/call", {"name": "find_tracks", "arguments": {"where": "quinconces", "radius_m": 3000}})
         assert "tracks" in json.loads(tr_res["result"]["content"][0]["text"])
-        bad = rpc(10, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
+        # Avoided spots must also apply to find_hills, find_interval_stretch, and export_gpx.
+        rpc(10, "tools/call", {"name": "avoid_place", "arguments": {"name": "Parc de la mairie", "reason": "avoided"}})
+        hills_res = json.loads(rpc(11, "tools/call", {"name": "find_hills", "arguments": {"where": "parc du mirail"}})["result"]["content"][0]["text"])
+        assert hills_res["scope"] == "within 1.5 km"
+        # Path traversal in export_gpx output_path must be rejected cleanly.
+        trav = rpc(12, "tools/call", {"name": "export_gpx", "arguments": {"where": "quinconces", "output_path": "../escape.gpx"}})
+        assert trav["result"]["isError"] and "ValueError" in trav["result"]["content"][0]["text"]
+        bad = rpc(13, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
         assert bad["result"]["isError"] and "LookupError" in bad["result"]["content"][0]["text"]
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_mcp_server_anchors_memory_beside_store_regardless_of_cwd(tmp_path):
+    import shutil
+
+    store_dir = tmp_path / "city_store"
+    store_dir.mkdir()
+    copied_store = store_dir / "bordeaux.rl"
+    shutil.copy2(STORE, copied_store)
+    other_cwd = tmp_path / "unrelated_cwd"
+    other_cwd.mkdir()
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "repeats.mcp_server", str(copied_store)],
+        cwd=str(other_cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "remember_preference", "arguments": {"key": "surface", "value": "soft"}}}) + "\n")
+        proc.stdin.flush()
+        resp = json.loads(proc.stdout.readline())
+        assert json.loads(resp["result"]["content"][0]["text"])["stored"] is True
+        assert (store_dir / "runner_memory.rl").exists()
+        assert not (other_cwd / "data").exists()
     finally:
         proc.stdin.close()
         proc.wait(timeout=10)
@@ -205,6 +238,21 @@ def test_workout_parser_and_local_coach(monkeypatch, tmp_path):
     assert len(res["plan"]["main"]["profile"]) >= 2
     assert len(res["plan"]["trace"]) >= 2
     assert len(res["plan"]["graph_hops"]) >= 2
+
+    # Preference-only and avoidance-only prompts must not capture bogus places or trigger false 'paved'.
+    p_pref = parse_workout_prompt("Remember I always run at night and prefer soft park trails", default_where="quinconces")
+    assert p_pref["where"] == "quinconces" and p_pref["lit_priority"] is True and p_pref["surface"] == "soft"
+    assert p_pref["has_workout_intent"] is False
+    pref_res = asyncio.run(ask_coach(STORE, "Remember I always run at night and prefer soft park trails", api_key="", default_where="quinconces", memory_store=mem_store))
+    assert pref_res["plan"] is None
+    assert pref_res["memory"]["preferences"]["lit_priority"] == "true"
+    assert pref_res["memory"]["preferences"]["surface"] == "soft"
+
+    p_avoid = parse_workout_prompt("Never route me through Jardin Public", default_where="quinconces")
+    assert p_avoid["where"] == "quinconces" and p_avoid["surface"] == "any" and p_avoid["has_workout_intent"] is False
+    avoid_res = asyncio.run(ask_coach(STORE, "Never route me through Jardin Public", api_key="", default_where="quinconces", memory_store=mem_store))
+    assert avoid_res["plan"] is None
+    assert any("jardin public" in a["name"].lower() for a in avoid_res["memory"]["avoided"])
 
 
 def test_web_api_endpoints(monkeypatch, tmp_path):
@@ -249,11 +297,17 @@ def test_web_api_endpoints(monkeypatch, tmp_path):
     assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "abc"}).status_code == 400
     assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "50"}).status_code == 400
     assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "25000"}).status_code == 400
+    assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "surface": "sand"}).status_code == 400
+    assert client.post("/api/coach", content="{bad json", headers={"content-type": "application/json"}).status_code == 400
+    assert client.post("/api/gpx", content="{bad json", headers={"content-type": "application/json"}).status_code == 400
+    gpx_ok = client.post("/api/gpx", json={"line": [[44.84, -0.57], [44.85, -0.58]], "name": "Quais & Parc"})
+    assert gpx_ok.status_code == 200 and "&amp;" in gpx_ok.text
 
 
 def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
-    from repeats.cli import main
+    from repeats.cli import main, resolve_cli_store
 
+    assert resolve_cli_store("ui", "data/bordeaux.rl") == "data/bordeaux.rl"
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     mem_store = str(tmp_path / "cli_mem.rl")
@@ -267,5 +321,16 @@ def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
 def test_elevation_region_detection():
     from repeats.elevation import in_france
 
-    assert in_france(48.815, 2.245, 48.902, 2.418) is True
-    assert in_france(37.70, -122.52, 37.82, -122.35) is False
+    # French cities (mainland + Corsica) use IGN RGE ALTI
+    assert in_france(48.815, 2.245, 48.902, 2.418) is True     # Paris
+    assert in_france(44.78, -0.68, 44.91, -0.49) is True       # Bordeaux
+    assert in_france(45.70, 4.77, 45.81, 4.90) is True         # Lyon
+    assert in_france(41.88, 8.68, 41.95, 8.78) is True         # Ajaccio (Corsica)
+    # Neighbouring European & global cities route to Open-Meteo Copernicus DEM
+    assert in_france(50.80, 4.30, 50.90, 4.44) is False        # Brussels
+    assert in_france(46.17, 6.10, 46.24, 6.20) is False        # Geneva
+    assert in_france(47.34, 8.48, 47.42, 8.60) is False        # Zurich
+    assert in_france(45.42, 9.12, 45.52, 9.25) is False        # Milan
+    assert in_france(49.58, 6.08, 49.65, 6.18) is False        # Luxembourg
+    assert in_france(43.23, -2.97, 43.29, -2.89) is False      # Bilbao
+    assert in_france(37.70, -122.52, 37.82, -122.35) is False  # San Francisco

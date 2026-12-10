@@ -7,13 +7,15 @@ API key is configured.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 import os
 import re
+from typing import Optional
 import unicodedata
 import uuid
 
 from .mcp_server import slim
-from .memory import DEFAULT_MEMORY_STORE, get_runner_memory
+from .memory import default_memory_store_for, get_runner_memory
 from .planner import compute_block_length
 from .store import get_store_worker
 
@@ -54,8 +56,53 @@ Rules:
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - In your reply, name the chosen spot, cite the key numbers (distance, elevation, car-free %, avoided traffic lights, approach, nearby water/toilets/tram, full workout volume), and briefly explain how the Relate graph connected the context."""
 
-_LOCAL_SESSIONS: dict[str, dict] = {}
+_LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
+_MAX_LOCAL_SESSIONS = 256
 _ADK_SESSION_SERVICE = None
+
+
+def _save_local_session(sid: str, state: dict) -> None:
+    _LOCAL_SESSIONS[sid] = state
+    _LOCAL_SESSIONS.move_to_end(sid)
+    while len(_LOCAL_SESSIONS) > _MAX_LOCAL_SESSIONS:
+        _LOCAL_SESSIONS.popitem(last=False)
+
+
+_NON_PLACE_WORDS = {
+    "night", "evening", "morning", "day", "daytime", "tonight", "noon", "midnight",
+    "same area", "the same area", "soft", "paved", "lit", "dark", "flat", "home",
+    "any", "all", "time", "intervals", "hills", "long", "run", "running", "tracks",
+}
+
+_AVOID_PATTERNS = (
+    r"\b(?:avoid|skip|stay away from|never route(?:\s+me)?\s+(?:through|via|past|near)|do not go(?: through| via| near)?|don't go(?: through| via| near)?)\s+"
+    r"(?:the\s+)?([a-z0-9][a-z0-9 '\-]{2,45}?)(?=\s*(?:,|\.|;|\b(?:and\s+(?:plan|find|give|show|prefer|remember)|plan|find|for|with|because|since)\b|$))",
+    r"\b(?:evite|eviter|pas par|jamais par)\s+"
+    r"(?:le |la |les |l')?([a-z0-9][a-z0-9 '\-]{2,45}?)(?=\s*(?:,|\.|;|\b(?:et\s+(?:planifie|trouve|prefere)|pour|avec|car|parce)\b|$))",
+)
+
+
+def _strip_avoid_clauses(low: str) -> str:
+    cleaned = low
+    for pat in _AVOID_PATTERNS:
+        cleaned = re.sub(pat, " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _extract_avoid_updates(prompt: str) -> list[str]:
+    """Detect explicit place-avoidance instructions in local-fallback mode."""
+    low = _ascii_lower(prompt)
+    found: list[str] = []
+    for pat in _AVOID_PATTERNS:
+        for m in re.finditer(pat, low):
+            raw = m.group(1).strip(" .,-")
+            if not raw or raw in _NON_PLACE_WORDS or re.fullmatch(r"\d+(?:\s*m|\s*km)?", raw):
+                continue
+            if re.search(r"\b(traffic lights?|signals?|crossings?|feux|cars?)\b", raw):
+                continue
+            if raw not in found:
+                found.append(raw)
+    return found
 
 
 def _ascii_lower(text: str) -> str:
@@ -67,6 +114,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
                          saved_prefs: dict[str, str] | None = None) -> dict:
     """Extract structured workout parameters, merging onto a previous turn and saved runner preferences."""
     low = _ascii_lower(prompt)
+    loc_low = _strip_avoid_clauses(low)
     prefs = saved_prefs or {}
     default_lit = str(prefs.get("lit_priority", "")).lower() in ("true", "yes", "1")
     default_surface = prefs.get("surface") if prefs.get("surface") in ("paved", "soft") else "any"
@@ -94,15 +142,17 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
 
     kind = explicit_kind or base["kind"]
     length_m = base["length_m"]
+    reps = base.get("reps")
     if explicit_kind and (not previous or explicit_kind != base["kind"]):
         length_m = 5000 if kind == "long" else 900
+        reps = None
 
-    reps = base.get("reps")
     reps_m = re.search(r"\b(\d{1,2})\s*[x×]\s*\d", low) or re.search(r"\b(\d{1,2})\s*(?:reps|repetitions|blocs|blocks|cotes|hills|series)\b", low)
     if reps_m:
         reps = max(1, min(20, int(reps_m.group(1))))
 
     block_note = None
+    has_distance_spec = False
     dur_m = re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:min|mn|')\b", low)
     pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|au\s*km|min/km)?", low)
     if dur_m and pace_m and kind == "intervals":
@@ -111,10 +161,12 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
         if 150 <= pace_s <= 600 and 30 <= duration_s <= 1800:
             length_m = compute_block_length(duration_s, pace_s)
             block_note = f"{dur_m.group(1)} min @ {pace_m.group(1)}:{pace_m.group(2)}/km -> {length_m} m"
+            has_distance_spec = True
     else:
         km_m = re.search(r"(\d+(?:[.,]\d+)?)\s*km\b", low)
         m_m = re.search(r"(?:\d+\s*[x×]\s*)?(\d{3,4})\s*m\b", low)
         if km_m:
+            has_distance_spec = True
             km = float(km_m.group(1).replace(",", "."))
             if km >= 4 and not explicit_kind and not re.search(r"\b(fractionne|interval|seuil|vma|norvegien)\b", low):
                 kind = "long"
@@ -124,6 +176,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
             else:
                 length_m = int(max(200, min(3000, round(km * 1000))))
         elif m_m and kind == "intervals":
+            has_distance_spec = True
             length_m = int(max(200, min(3000, int(m_m.group(1)))))
 
     lit_priority = base["lit_priority"]
@@ -135,26 +188,33 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
     surface = base["surface"]
     if re.search(r"\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b", low):
         surface = "soft"
-    elif re.search(r"\b(bitume|asphalte|route|paved|asphalt)\b", low):
+    elif re.search(r"\b(bitume|asphalte|goudron|paved|asphalt|tarmac)\b", low):
         surface = "paved"
 
-    where = None
+    explicit_where = None
     for place in KNOWN_PLACES:
-        if place in low:
-            where = "quai des chartrons" if place in ("bordeaux riverfront", "riverfront", "quais de bordeaux", "quais") else place
+        if place in loc_low:
+            explicit_where = "quai des chartrons" if place in ("bordeaux riverfront", "riverfront", "quais de bordeaux", "quais") else place
             break
-    if not where:
+    if not explicit_where:
         loc_m = re.search(
             r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
-            r"([a-z0-9][a-z0-9 '\-]{2,32}?)(?:,|\.|;|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight)\b|$)",
-            low,
+            r"([a-z0-9][a-z0-9 '\-]{2,32}?)"
+            r"(?=\s*(?:,|\.|;|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running)\b|$))",
+            loc_low,
         )
         if loc_m:
             cand = loc_m.group(1).strip()
-            if not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand) and cand not in ("night", "same area", "the same area"):
-                where = cand
-    if not where:
-        where = base["where"]
+            first_word = cand.split()[0] if cand else ""
+            if (
+                cand
+                and cand not in _NON_PLACE_WORDS
+                and first_word not in _NON_PLACE_WORDS
+                and not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand)
+            ):
+                explicit_where = cand
+    where = explicit_where or base["where"]
+    has_workout_intent = bool(explicit_kind or has_distance_spec or wants_tracks or explicit_where or reps_m)
 
     return {
         "where": where,
@@ -165,6 +225,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
         "reps": reps,
         "block_note": block_note,
         "wants_tracks": wants_tracks,
+        "has_workout_intent": has_workout_intent,
     }
 
 
@@ -188,11 +249,14 @@ def _extract_preference_updates(prompt: str) -> list[tuple[str, str]]:
 
 def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
                          saved_updates: list[tuple[str, str]] | None = None,
+                         saved_avoided: list[str] | None = None,
                          tracks: list[dict] | None = None) -> str:
     parts = []
     if saved_updates:
         summary = ", ".join(f"{k}={v}" for k, v in saved_updates)
         parts.append(f"Saved to your Relate runner memory ({summary}).")
+    if saved_avoided:
+        parts.append(f"Added to avoided places in Relate memory ({', '.join(saved_avoided)}).")
     if tracks:
         top_t = ", ".join(f"{t['name']} ({t['len_m']} m, {int(t['from_m'])} m away)" for t in tracks[:3])
         parts.append(f"Nearby athletics tracks: {top_t}.")
@@ -247,24 +311,25 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
 async def ask_coach(store: str, prompt: str, api_key: str | None = None,
                     model: str | None = None, session_id: str | None = None,
                     city_name: str = "Paris", default_where: str = "jardin du luxembourg",
-                    memory_store: str = DEFAULT_MEMORY_STORE) -> dict:
+                    memory_store: str | None = None) -> dict:
     """Answer a runner's request using Google ADK + Gemini or the stateful local fallback."""
     sid = session_id or uuid.uuid4().hex
     key = (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
     chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
 
-    memory = get_runner_memory(memory_store)
+    memory = get_runner_memory(memory_store or default_memory_store_for(store))
     profile = memory.get_profile()
     prev = _LOCAL_SESSIONS.get(sid)
     parsed = parse_workout_prompt(prompt, previous=prev, default_where=default_where, saved_prefs=profile["preferences"])
-    _LOCAL_SESSIONS[sid] = parsed
 
     if not key:
+        _save_local_session(sid, parsed)
         return await _run_local_fallback(store, prompt, parsed, sid, default_where, memory)
 
     try:
         return await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid, city_name, default_where, memory)
     except Exception as exc:
+        _save_local_session(sid, parsed)
         fallback = await _run_local_fallback(store, prompt, parsed, sid, default_where, memory)
         fallback["llm_error"] = f"{type(exc).__name__}: {exc}"
         return fallback
@@ -279,6 +344,23 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
     for k, v in saved_updates:
         memory.set_preference(k, v, note=prompt[:120])
         tool_calls.append({"name": "remember_preference", "args": {"key": k, "value": v}})
+
+    saved_avoided = _extract_avoid_updates(prompt)
+    for spot in saved_avoided:
+        memory.avoid_spot(spot, reason="Runner requested avoidance")
+        tool_calls.append({"name": "avoid_place", "args": {"name": spot}})
+
+    if (saved_updates or saved_avoided) and not parsed.get("has_workout_intent"):
+        return {
+            "session_id": session_id,
+            "mode": "local-fallback",
+            "model": "local-parser",
+            "answer": _format_local_answer(prompt, parsed, None, saved_updates=saved_updates, saved_avoided=saved_avoided),
+            "tool_calls": tool_calls,
+            "plan": None,
+            "parsed": parsed,
+            "memory": memory.get_profile(),
+        }
 
     def _query(pl):
         avoided_names = [a["name"] for a in memory.get_profile().get("avoided", [])]
@@ -316,7 +398,7 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
     plan, used_where, tracks = await worker.arun(_query)
     if used_where != parsed["where"]:
         parsed = {**parsed, "where": used_where}
-        _LOCAL_SESSIONS[session_id] = parsed
+        _save_local_session(session_id, parsed)
     if tracks:
         plan["tracks"] = tracks
         tool_calls.append({"name": "find_tracks", "args": {"where": used_where}})
@@ -336,7 +418,9 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
         "session_id": session_id,
         "mode": "local-fallback",
         "model": "local-parser",
-        "answer": _format_local_answer(prompt, parsed, plan, saved_updates=saved_updates, tracks=tracks),
+        "answer": _format_local_answer(
+            prompt, parsed, plan, saved_updates=saved_updates, saved_avoided=saved_avoided, tracks=tracks,
+        ),
         "tool_calls": tool_calls,
         "plan": plan,
         "parsed": parsed,
@@ -391,22 +475,26 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
         return res
 
     def plan_session(where: str, kind: str = "intervals", length_m: int = 900,
-                     lit_priority: bool = False, surface: str = "any", reps: int = 0) -> dict:
+                     lit_priority: Optional[bool] = None, surface: Optional[str] = None, reps: int = 0) -> dict:
         """Plan a complete running session (intervals, hills, or long) with approach, water, toilets, tram, GPS comparison, and graph evidence.
 
         Args:
             where: Place name, street name, or 'lat,lon' in the active city.
             kind: One of 'intervals', 'hills', or 'long'.
             length_m: Target length in metres. For intervals: single effort block (200-3000). For long runs (out-and-back): ONE-WAY distance = total_m / 2 (e.g. pass 5000 for a 10 km round-trip long run).
-            lit_priority: Prioritize lit segments for night/evening runs.
-            surface: Preferred surface: 'any', 'paved', or 'soft'.
+            lit_priority: Prioritize lit segments for night/evening runs. Omit to inherit saved runner memory.
+            surface: Preferred surface: 'any', 'paved', or 'soft'. Omit to inherit saved runner memory.
             reps: Optional number of repetitions (e.g. 4 for 4x4 min, 6 for hill repeats; 0 for default).
         """
-        avoided_names = [a["name"] for a in memory.get_profile().get("avoided", [])]
+        prof = memory.get_profile()
+        prefs = prof.get("preferences") or {}
+        avoided_names = [a["name"] for a in prof.get("avoided") or []]
+        eff_lit = bool(lit_priority) if lit_priority is not None else str(prefs.get("lit_priority", "")).lower() in ("true", "yes", "1")
+        eff_surface = surface if surface in ("any", "paved", "soft") else (prefs.get("surface") if prefs.get("surface") in ("paved", "soft") else "any")
         try:
             full = worker.run(lambda pl: pl.session(
                 where, kind=kind, length=int(length_m), geometry=True,
-                lit_priority=bool(lit_priority), surface=surface, include_trace=True,
+                lit_priority=eff_lit, surface=eff_surface, include_trace=True,
                 reps=int(reps) if reps > 0 else None, avoided=avoided_names,
             ))
         except LookupError as exc:
@@ -417,7 +505,7 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
             "name": "plan_session",
             "args": {
                 "where": where, "kind": kind, "length_m": int(length_m),
-                "lit_priority": bool(lit_priority), "surface": surface,
+                "lit_priority": eff_lit, "surface": eff_surface,
             },
         })
         return slim({k: v for k, v in full.items() if k != "trace"})
@@ -433,7 +521,7 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
 
 async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
                           parsed: dict, session_id: str, city_name: str,
-                          default_where: str, memory) -> dict:
+                          default_where: str, memory, llm=None) -> dict:
     global _ADK_SESSION_SERVICE
     from google.adk.agents import LlmAgent
     from google.adk.models.google_llm import Gemini
@@ -448,10 +536,10 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
     tools = _build_adk_tools(store, city_name, memory, captured)
 
     # Pass api_key directly via Gemini.client_kwargs to stay concurrency-safe without mutating os.environ.
-    llm = Gemini(model=model, client_kwargs={"api_key": api_key})
+    chosen_llm = llm if llm is not None else Gemini(model=model, client_kwargs={"api_key": api_key})
     agent = LlmAgent(
         name="repeats_coach",
-        model=llm,
+        model=chosen_llm,
         instruction=COACH_INSTRUCTION_TEMPLATE.format(city_name=city_name),
         tools=tools,
     )
@@ -465,22 +553,22 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
 
     answer_parts: list[str] = []
     async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
-        if event.content and event.content.parts:
+        if event.content and event.content.parts and event.is_final_response():
             for part in event.content.parts:
-                if getattr(part, "text", None) and event.is_final_response():
+                if getattr(part, "text", None) and not getattr(part, "thought", False):
                     answer_parts.append(part.text)
 
+    answer = "\n".join(answer_parts).strip()
     plan = captured["plan"]
     if plan is None:
         if captured["tracks"]:
             plan = {"kind": "tracks", "main": None, "options": [], "tracks": captured["tracks"], "evidence": [], "graph_hops": [], "trace": []}
-        elif not captured["tool_calls"]:
+        elif not captured["tool_calls"] and not answer:
             fallback = await _run_local_fallback(store, prompt, parsed, session_id, default_where, memory)
             plan = fallback["plan"]
     elif captured["tracks"]:
         plan["tracks"] = captured["tracks"]
 
-    answer = "\n".join(answer_parts).strip()
     if not answer:
         if plan is not None:
             answer = _format_local_answer(prompt, parsed, plan, tracks=captured["tracks"])

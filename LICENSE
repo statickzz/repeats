@@ -23,4 +23,5 @@ SOFTWARE.
 ---
 Data Attribution:
 - Map data derived from OpenStreetMap (© OpenStreetMap contributors), licensed under ODbL.
-- Elevation data derived from RGE ALTI® (© IGN), licensed under Licence Ouverte / Open Licence 2.0.
+- Elevation data in France derived from RGE ALTI® (© IGN), licensed under Licence Ouverte / Open Licence 2.0.
+- Worldwide elevation data via Open-Meteo (CC BY 4.0), derived from Copernicus DEM (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA).

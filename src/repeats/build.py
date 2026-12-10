@@ -297,7 +297,11 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
 
     os.makedirs(cache, exist_ok=True)
     ele_path = os.path.join(cache, "elevation.json")
-    ele = {int(k): v for k, v in json.load(open(ele_path)).items()} if os.path.exists(ele_path) else {}
+    if os.path.exists(ele_path):
+        with open(ele_path, encoding="utf-8") as f:
+            ele = {int(k): v for k, v in json.load(f).items()}
+    else:
+        ele = {}
     missing = [n for n in used if n not in ele]
     use_ign = in_france(S, W, N, E)
     chunk_size = 5000 if use_ign else 500
@@ -307,7 +311,8 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
         coords = [p.coords[n] for n in chunk]
         vals = fetch_ign_elevations(coords) if use_ign else fetch_global_elevations(coords)
         ele.update({n: float(v) for n, v in zip(chunk, vals)})
-        json.dump(ele, open(ele_path, "w"))
+        with open(ele_path, "w", encoding="utf-8") as f:
+            json.dump(ele, f)
         if use_ign:
             time.sleep(0.5)
     log(f"elevation: {len(missing)} fetched, {len(ele)} cached")

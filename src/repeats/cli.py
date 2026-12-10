@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from pathlib import Path
 import sys
 
 from .agent import ask_coach
@@ -19,9 +20,18 @@ from .mcp_server import main as serve, slim
 from .planner import Planner, to_gpx
 
 
+def resolve_cli_store(cmd: str, explicit_store: str | None) -> str:
+    """Honor an explicit --store flag; otherwise prefer Paris when available."""
+    if explicit_store:
+        return explicit_store
+    if cmd in ("ui", "serve", "coach") and Path("data/paris.rl").exists():
+        return "data/paris.rl"
+    return "data/bordeaux.rl"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="repeats", description="Where to run today's session, from a running graph.")
-    ap.add_argument("--store", default="data/bordeaux.rl", help="path to the Relate store (.rl)")
+    ap.add_argument("--store", default=None, help="path to the Relate store (.rl)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve", help="MCP server on stdio")
 
@@ -52,20 +62,17 @@ def main(argv=None):
         if name == "session":
             p.add_argument("--kind", choices=["intervals", "hills", "long"], default="intervals")
     a = ap.parse_args(argv)
+    store = resolve_cli_store(a.cmd, a.store)
     if a.cmd == "serve":
-        return serve([a.store])
+        return serve([store])
     if a.cmd == "ui":
-        from pathlib import Path
         from .server import run_server
 
-        store = a.store
-        if store == "data/bordeaux.rl" and Path("data/paris.rl").exists():
-            store = "data/paris.rl"
         return run_server(store, host=a.host, port=a.port)
     if a.cmd == "coach":
         from .cities import discover_cities
 
-        cities, cid = discover_cities(a.store)
+        cities, cid = discover_cities(store)
         meta = cities[cid]
         kwargs = {
             "model": a.model,
@@ -83,7 +90,7 @@ def main(argv=None):
         print(json.dumps(slim(res), ensure_ascii=False, indent=2))
         return
 
-    pl = Planner(a.store)
+    pl = Planner(store)
     try:
         if a.cmd == "place":
             out = main_part = pl.find_place(a.query)

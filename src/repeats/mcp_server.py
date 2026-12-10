@@ -9,10 +9,12 @@ Run: python -m repeats.mcp_server <store.rl>
 from __future__ import annotations
 
 import json
+import os
 import sys
+from pathlib import Path
 
-from .memory import DEFAULT_MEMORY_STORE, RunnerMemory
-from .planner import Planner, compute_block_length, to_gpx
+from .memory import RunnerMemory, default_memory_store_for
+from .planner import Planner, _matches_avoided, compute_block_length, to_gpx
 
 WHERE = {"type": "string", "description": "A place or street name (typos tolerated), or 'lat,lon'."}
 SURFACE = {"type": "string", "enum": ["any", "paved", "soft"], "default": "any"}
@@ -174,35 +176,70 @@ def _resolve_length(args: dict, default: int = 900) -> int:
     return int(args.get("length_m", default))
 
 
+def _memory_defaults(memory: RunnerMemory | None, args: dict) -> tuple[list[str], bool, str]:
+    prof = memory.get_profile() if memory else {}
+    prefs = prof.get("preferences") or {}
+    avoided = [a["name"] for a in prof.get("avoided") or []]
+    if "lit_priority" in args and args["lit_priority"] is not None:
+        lit = bool(args["lit_priority"])
+    else:
+        lit = str(prefs.get("lit_priority", "")).lower() in ("true", "yes", "1")
+    if args.get("surface") in ("any", "paved", "soft"):
+        surface = str(args["surface"])
+    else:
+        surface = prefs.get("surface") if prefs.get("surface") in ("paved", "soft") else "any"
+    return avoided, lit, surface
+
+
+def _safe_gpx_path(raw_path: str) -> Path:
+    """Confine MCP GPX writes to REPEATS_EXPORT_DIR (or CWD) with a .gpx suffix."""
+    base = Path(os.environ.get("REPEATS_EXPORT_DIR") or Path.cwd()).resolve()
+    candidate = Path(raw_path)
+    resolved = (candidate if candidate.is_absolute() else base / candidate).resolve()
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise ValueError(f"output_path must reside inside {base}") from exc
+    if resolved.suffix.lower() != ".gpx":
+        raise ValueError("output_path must end with .gpx")
+    return resolved
+
+
 def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | None = None):
     if name == "find_place":
         return planner.find_place(args["query"])
     if name == "find_interval_stretch":
         loc = planner.locate(args["where"])
         length = _resolve_length(args, 900)
+        avoided, lit, surface = _memory_defaults(memory, args)
         return {
             "resolved": loc["evidence"],
             "target_length_m": length,
             "stretches": planner.stretches(
                 loc["lat"], loc["lon"], length=length,
-                lit_priority=bool(args.get("lit_priority", False)),
-                surface=str(args.get("surface", "any")),
+                lit_priority=lit, surface=surface, avoided=avoided,
             ),
         }
     if name == "find_hills":
         loc = planner.locate(args["where"])
-        found = planner.hills(place=loc["park"]["id"]) if loc.get("park") else []
+        avoided, _, _ = _memory_defaults(memory, args)
+        found = []
+        if loc.get("park") and not _matches_avoided({"start": {"place": loc["park"]["name"]}}, avoided):
+            found = planner.hills(place=loc["park"]["id"], avoided=avoided)
         scope = f"inside {loc['park']['name']}" if found else "within 1.5 km"
         return {
             "resolved": loc["evidence"],
             "scope": scope,
-            "hills": found or planner.hills(loc["lat"], loc["lon"]),
+            "hills": found or planner.hills(loc["lat"], loc["lon"], avoided=avoided),
         }
     if name == "plan_long_run":
         loc = planner.locate(args["where"])
+        avoided, _, _ = _memory_defaults(memory, args)
         return {
             "resolved": loc["evidence"],
-            "route": planner.long_route(loc["lat"], loc["lon"], one_way_m=1000 * float(args.get("one_way_km", 5))),
+            "route": planner.long_route(
+                loc["lat"], loc["lon"], one_way_m=1000 * float(args.get("one_way_km", 5)), avoided=avoided,
+            ),
         }
     if name == "find_tracks":
         loc = planner.locate(args["where"])
@@ -212,27 +249,29 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
         }
     if name == "plan_session":
         length = _resolve_length(args, 900)
-        avoided = [a["name"] for a in memory.get_profile().get("avoided", [])] if memory else []
+        avoided, lit, surface = _memory_defaults(memory, args)
         reps = int(args["reps"]) if args.get("reps") else None
         return planner.session(
             args["where"],
             kind=args["kind"],
             length=length,
-            lit_priority=bool(args.get("lit_priority", False)),
-            surface=str(args.get("surface", "any")),
+            lit_priority=lit,
+            surface=surface,
             reps=reps,
             avoided=avoided,
         )
     if name == "export_gpx":
         kind = args.get("kind", "intervals")
         length = _resolve_length(args, 5000 if kind == "long" else 900)
+        avoided, lit, surface = _memory_defaults(memory, args)
         plan = planner.session(
             args["where"],
             kind=kind,
             length=length,
             geometry=True,
-            lit_priority=bool(args.get("lit_priority", False)),
-            surface=str(args.get("surface", "any")),
+            lit_priority=lit,
+            surface=surface,
+            avoided=avoided,
         )
         main = plan.get("main")
         if not main or not main.get("line"):
@@ -245,9 +284,10 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
             "evidence": plan["evidence"],
         }
         if args.get("output_path"):
-            with open(args["output_path"], "w", encoding="utf-8") as f:
-                f.write(gpx)
-            out["written_to"] = args["output_path"]
+            dest = _safe_gpx_path(str(args["output_path"]))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(gpx, encoding="utf-8")
+            out["written_to"] = str(dest)
         else:
             out["gpx"] = gpx
         return out
@@ -275,13 +315,11 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
 
 
 def main(argv=None):
-    from pathlib import Path
-
     argv = argv if argv is not None else sys.argv[1:]
     default_store = "data/paris.rl" if Path("data/paris.rl").exists() else "data/bordeaux.rl"
     store_path = argv[0] if len(argv) >= 1 else default_store
     planner = Planner(store_path)
-    memory_path = argv[1] if len(argv) > 1 else DEFAULT_MEMORY_STORE
+    memory_path = argv[1] if len(argv) > 1 else default_memory_store_for(store_path)
     memory = RunnerMemory(memory_path)
     try:
         for raw in sys.stdin:

@@ -8,7 +8,7 @@ Where to run today's workout: local Relate city graphs plus persistent runner me
 > Built for the **Relate by Neo4j Hackathon** (*Theme: "Context, Connected"*).
 > **Try it now with zero install:** [statickzz.github.io/repeats](https://statickzz.github.io/repeats/) (runs Relate WebAssembly directly in your browser tab, with optional in-browser Gemini tool-calling).
 
-![repeats web interface showing a 953 m flat car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris](docs/screenshot.png)
+![repeats web interface showing a flat, 100% car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris with 20 avoided traffic lights and Relate runner memory](docs/screenshot.png)
 
 ## Why a Graph? ("Context, Connected")
 
@@ -63,7 +63,7 @@ Open **[statickzz.github.io/repeats](https://statickzz.github.io/repeats/)** or 
 python3 -m http.server 8767 --bind 127.0.0.1 --directory web
 ```
 
-When opened without the local server, the exact same web interface boots **Relate directly inside the browser tab** across **3 ready-to-run zones** (*Paris Buttes-Chaumont*, *Bordeaux Centre*, *Bordeaux Mirail*). Paste a Gemini API key in the key drawer to run **live Gemini function-calling directly against Relate WebAssembly** in your browser, with zero backend.
+When opened without the local server, the exact same web interface boots **Relate directly inside the browser tab** across **3 ready-to-run zones** (*Paris Buttes-Chaumont*, *Bordeaux Centre*, *Bordeaux Mirail*) and persists runner memory in a dedicated **Relate OPFS store** (`opfs://repeats-memory`). Paste a Gemini API key in the key drawer to run **live Gemini function-calling directly against Relate WebAssembly** in your browser, with zero backend.
 
 ### 3. AI Agent Integration (MCP Server + Google ADK)
 
@@ -100,15 +100,16 @@ You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 42 tests (39 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
+.venv/bin/python -m pytest -q    # 45 tests (42 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
+python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + OPFS (also run in CI)
 ```
 
 ## How It Uses Relate
 
 - **Dual embedded Relate stores:**
   - **Read-only city topology graphs** committed directly to the repo: **Paris** ([data/paris.rl](data/paris.rl), 35 MB, 209,512 junctions, 3,790 km uninterrupted) and **Bordeaux** ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,173 junctions).
-  - **Writable runner memory graph** (`data/runner_memory.rl` locally; synced in-memory RelateDb in browser mode) persisting `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
-- **Relate features used:** point indexes & `point.distance`, full-text indexes with accent folding & fuzzy matching + lexical reranking, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` graph memory writes, Python embedded client, `relate clone` compaction (147 MB -> 35 MB for Paris), and the WebAssembly browser build.
+  - **Writable runner memory graph** (`data/runner_memory.rl` locally; dedicated `opfs://repeats-memory` Relate store in browser mode) persisting `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
+- **Relate features used:** point indexes & `point.distance`, full-text indexes with accent folding & fuzzy matching + lexical reranking, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` graph memory writes, Python embedded client, `relate clone` compaction (147 MB -> 35 MB for Paris), and the WebAssembly browser build with OPFS durable storage.
 - **Key performance invariant measured:** filter paths with **relationship types** (`[:RUN]`, `[:RUN|CROSS]`), never with a per-hop predicate. The same long-route search timed out after **30 s** with a per-hop condition and runs in **< 200 ms** over `[:RUN|CROSS]`.
 
 | Element | Meaning |

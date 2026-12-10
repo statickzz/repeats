@@ -1,6 +1,7 @@
 """Local web server (`repeats ui`) exposing warm Relate city graphs, runner memory, and Gemini ADK Coach."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -13,7 +14,7 @@ from starlette.staticfiles import StaticFiles
 
 from .agent import ask_coach
 from .cities import discover_cities, point_in_bounds
-from .memory import DEFAULT_MEMORY_STORE, get_runner_memory
+from .memory import default_memory_store_for, get_runner_memory
 from .planner import to_gpx
 from .store import get_store_worker
 
@@ -32,10 +33,11 @@ def _parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(m.group(1)), float(m.group(2))) if m else None
 
 
-def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlette:
+def create_app(store: str, memory_store: str | None = None) -> Starlette:
     cities, default_city = discover_cities(store)
     workers = {cid: get_store_worker(meta["store"]) for cid, meta in cities.items()}
-    memory = get_runner_memory(memory_store)
+    resolved_memory = memory_store or default_memory_store_for(store)
+    memory = get_runner_memory(resolved_memory)
 
     def _stats(cid: str) -> dict:
         return workers[cid].run(lambda pl: {
@@ -97,6 +99,8 @@ def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlett
             return JSONResponse({"error": "length must be between 150 and 15000 metres"}, status_code=400)
         lit_priority = q.get("lit", "false").lower() in ("1", "true", "yes")
         surface = q.get("surface", "any")
+        if surface not in ("any", "paved", "soft"):
+            return JSONResponse({"error": f"Invalid surface {surface!r}; expected any, paved, or soft"}, status_code=400)
         avoided = [a["name"] for a in memory.get_profile().get("avoided", [])]
         try:
             plan = await workers[cid].arun(lambda pl: pl.session(
@@ -109,7 +113,12 @@ def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlett
             return JSONResponse({"error": str(e)}, status_code=404)
 
     async def api_coach(request: Request):
-        body = await request.json()
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
         prompt = str(body.get("prompt", "")).strip()
         if not prompt:
             return JSONResponse({"error": "Missing 'prompt'"}, status_code=400)
@@ -120,7 +129,7 @@ def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlett
         result = await ask_coach(
             meta["store"], prompt, api_key=api_key, model=model,
             session_id=session_id, city_name=meta["name"], default_where=meta["default_where"],
-            memory_store=memory_store,
+            memory_store=resolved_memory,
         )
         result["city"] = cid
         return JSONResponse(result)
@@ -131,7 +140,12 @@ def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlett
         return JSONResponse(memory.get_profile())
 
     async def api_gpx(request: Request):
-        body = await request.json()
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
         line = body.get("line") or []
         name = str(body.get("name") or "repeats")
         if not line:

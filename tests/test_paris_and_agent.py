@@ -131,6 +131,82 @@ def test_browser_slices_contain_zone_places_and_tracks():
         assert len(data.get("toilets", [])) >= 1, f"no toilets exported in web/{fname}"
 
 
+def test_runner_memory_normalizes_legacy_keys_on_read(tmp_path):
+    import relate
+
+    mem_path = str(tmp_path / "legacy.rl")
+    conn = relate.connect(mem_path)
+    try:
+        conn.execute("CREATE (:Runner {id: 'default'})-[:PREFERS]->(:Preference {key: 'night_lit_priority', value: 'true', note: '', updated_at: 100})")
+    finally:
+        conn.close()
+
+    m = RunnerMemory(mem_path)
+    try:
+        prof = m.get_profile()
+        assert prof["preferences"] == {"lit_priority": "true"}
+    finally:
+        m.close()
+
+
+def test_run_gemini_adk_scripted_tool_loop_and_thought_filtering(tmp_path):
+    import asyncio
+    from google.adk.models.base_llm import BaseLlm
+    from google.adk.models.llm_response import LlmResponse
+    from google.genai import types
+    from pydantic import ConfigDict
+    from repeats.agent import _run_gemini_adk
+
+    class ScriptedLlm(BaseLlm):
+        model_config = ConfigDict(extra="allow")
+
+        def __init__(self, turns):
+            super().__init__(model="scripted-gemini")
+            self._turns = list(turns)
+            self._idx = 0
+
+        async def generate_content_async(self, llm_request, stream=False):
+            parts = self._turns[min(self._idx, len(self._turns) - 1)]
+            self._idx += 1
+            yield LlmResponse(content=types.Content(role="model", parts=parts))
+
+    mem = RunnerMemory(str(tmp_path / "adk_loop.rl"))
+    try:
+        tool_llm = ScriptedLlm([
+            [types.Part(function_call=types.FunctionCall(
+                name="plan_session",
+                args={"where": "Champ de Mars", "kind": "intervals", "length_m": 900, "reps": 4},
+            ))],
+            [
+                types.Part(thought=True, text="INTERNAL REASONING DO NOT SHOW"),
+                types.Part(text="Run 4 x 953 m flat intervals near Champ de Mars."),
+            ],
+        ])
+        res = asyncio.run(_run_gemini_adk(
+            PARIS_STORE, "4x4 min near Champ de Mars", "fake-key", "scripted-gemini",
+            {}, "test-adk-tool-loop", "Paris", "jardin du luxembourg", mem, llm=tool_llm,
+        ))
+        assert res["mode"] == "gemini-adk"
+        assert "INTERNAL REASONING" not in res["answer"]
+        assert "Champ de Mars" in res["answer"]
+        assert res["plan"] is not None and res["plan"]["main"]["metres"] >= 900
+        assert len(res["plan"]["options"]) >= 2
+        assert res["plan"]["options"][1]["approach"]["line"], "option 2 must carry its own exact approach geometry"
+
+        # Purely conversational reply with no tool call must NOT attach an unrelated fallback route.
+        chat_llm = ScriptedLlm([
+            [types.Part(text="A Norwegian 4x4 consists of four 4-minute threshold intervals with 3-minute jogs.")],
+        ])
+        chat_res = asyncio.run(_run_gemini_adk(
+            PARIS_STORE, "What is a Norwegian 4x4?", "fake-key", "scripted-gemini",
+            {}, "test-adk-chat-only", "Paris", "jardin du luxembourg", mem, llm=chat_llm,
+        ))
+        assert chat_res["plan"] is None
+        assert "Norwegian 4x4" in chat_res["answer"]
+    finally:
+        mem.close()
+
+
 def test_build_module_is_importable():
     import repeats.build as b
 

@@ -1,0 +1,153 @@
+"""Automated headless Chromium E2E test for the zero-server Relate WASM web app."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = int(os.environ.get("E2E_PORT", "8773"))
+
+
+def wait_up(url: str, timeout: float = 20.0) -> None:
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.25)
+    raise RuntimeError(f"Static server did not start at {url}")
+
+
+def main() -> None:
+    srv = subprocess.Popen(
+        [sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1", "--directory", str(ROOT / "web")],
+        cwd=str(ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        base_url = f"http://127.0.0.1:{PORT}/"
+        wait_up(base_url)
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1440, "height": 900})
+            page = context.new_page()
+
+            errors: list[str] = []
+            bad_http: list[tuple[int, str]] = []
+            page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            page.on(
+                "response",
+                lambda r: bad_http.append((r.status, r.url))
+                if r.status >= 400 and "/api/health" not in r.url and "tile.openstreetmap.org" not in r.url
+                else None,
+            )
+            page.on(
+                "console",
+                lambda m: errors.append(f"console.{m.type}: {m.text}")
+                if m.type == "error" and "tile.openstreetmap.org" not in m.text and "status of 404" not in m.text
+                else None,
+            )
+
+            # 1. Boot Relate WASM + OPFS durable memory
+            page.goto(base_url, wait_until="domcontentloaded")
+            page.wait_for_function(
+                "() => document.querySelector('#mode-pill') && document.querySelector('#mode-pill').textContent.includes('Browser')",
+                timeout=35000,
+            )
+            pill = page.locator("#mode-pill").inner_text()
+            print("WASM ready:", pill)
+
+            # 2. Preference-only and avoidance-only prompts must update memory without routing to a bogus place
+            page.fill("#prompt", "Remember I always run at night and prefer soft park trails")
+            page.click("#ask-coach")
+            page.wait_for_selector("#turns li.turn-model", timeout=15000)
+            mem_bar = page.locator("#memory-pills").inner_text()
+            assert "lit_priority=true" in mem_bar and "surface=soft" in mem_bar, f"Unexpected memory pills: {mem_bar}"
+            assert page.locator(".turn-card").count() == 0, "Preference-only prompt should not generate an unrelated workout card"
+
+            page.fill("#prompt", "Never route me through Parc de la mairie")
+            page.click("#ask-coach")
+            page.wait_for_function("() => document.querySelectorAll('#turns li.turn-model').length >= 2", timeout=15000)
+            mem_bar2 = page.locator("#memory-pills").inner_text()
+            assert "avoid: parc de la mairie" in mem_bar2.lower(), f"Avoided spot missing: {mem_bar2}"
+            assert "surface=soft" in mem_bar2, f"'route' falsely overwrote surface: {mem_bar2}"
+
+            # 3. Reload page to verify durable Relate OPFS / storage persistence across reloads
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_function(
+                "() => document.querySelector('#mode-pill') && document.querySelector('#mode-pill').textContent.includes('Browser')",
+                timeout=35000,
+            )
+            reloaded_mem = page.locator("#memory-pills").inner_text()
+            assert "lit_priority=true" in reloaded_mem and "avoid: parc de la mairie" in reloaded_mem.lower(), (
+                f"Memory did not persist across reload: {reloaded_mem}"
+            )
+            print("Persistent browser memory across reload OK:", reloaded_mem)
+
+            # 4. Run intervals in Paris Buttes-Chaumont and verify interactive option switch + compare toggle
+            page.fill("#prompt", "4x4 min intervals near Buttes-Chaumont")
+            page.click("#ask-coach")
+            page.wait_for_selector(".turn-card .metric-val", timeout=25000)
+            if page.locator(".turn-card").last.locator(".opt-row").count() >= 2:
+                m1 = page.locator(".turn-card").last.locator(".metric-val").all_inner_texts()
+                page.locator(".turn-card").last.locator(".opt-row").nth(1).click()
+                page.wait_for_timeout(200)
+                m2 = page.locator(".turn-card").last.locator(".metric-val").all_inner_texts()
+                assert m1 != m2, f"Option switch did not update metrics: {m1} == {m2}"
+
+            cmp_cb = page.locator(".turn-card").last.locator(".cmp-toggle")
+            if cmp_cb.count():
+                cmp_cb.uncheck()
+                assert cmp_cb.is_checked() is False
+                cmp_cb.check()
+                assert cmp_cb.is_checked() is True
+
+            # 5. Auto-switch zone to Mirail preserving chat; avoided Parc de la mairie must be skipped
+            turns_before = page.locator("#turns li.turn-model").count()
+            page.fill("#prompt", "Hill repeats at Parc du Mirail")
+            page.click("#ask-coach")
+            page.wait_for_selector(".zone-btn[data-zone='mirail'].active", timeout=35000)
+            page.wait_for_function(f"() => document.querySelectorAll('#turns li.turn-model').length > {turns_before}", timeout=30000)
+            last_turn = page.locator("#turns li.turn-model").last.inner_text()
+            assert "inside Parc de la mairie" not in last_turn, f"Avoided park was not skipped in WASM: {last_turn}"
+            print("WASM auto-switch + active avoided-spot filtering OK")
+
+            # 6. Manual zone switch clears map layers, clickPoint, and restores empty-state presets
+            page.click(".zone-btn[data-zone='centre']")
+            page.wait_for_selector(".zone-btn[data-zone='centre'].active", timeout=35000)
+            assert page.locator("#empty-state").is_visible(), "Manual zone switch should reveal new zone presets"
+            assert page.evaluate("resultsLayer.getLayers().length === 0 && clickPoint === null"), "Map layers were not cleared"
+            print("WASM manual zone switch cleanup OK")
+
+            # 7. Long run via direct tool call with lat,lon coordinates works cleanly
+            lr_ok = page.evaluate("""async () => {
+              const res = await callWorkerTool('plan_session', { where: '44.8440,-0.5738', kind: 'long', length_m: 5000 });
+              return res.result && res.result.main && res.result.main.traffic_lights === 0 && res.result.evidence.some((e) => e.includes('browser demo slice'));
+            }""")
+            assert lr_ok, "Browser long run with lat,lon failed or lacked transparent slice-cap note"
+            print("WASM lat,lon long run + slice-cap transparency OK")
+
+            assert not bad_http, f"Unexpected HTTP >= 400 responses: {bad_http}"
+            assert not errors, f"Browser console/page errors: {errors}"
+            browser.close()
+            print("ALL BROWSER WASM E2E CHECKS PASSED!")
+    finally:
+        srv.terminate()
+        try:
+            srv.wait(timeout=5)
+        except Exception:
+            srv.kill()
+
+
+if __name__ == "__main__":
+    main()

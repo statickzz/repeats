@@ -17,3 +17,16 @@ jobs:
           uv pip install -e ".[agent,ui,test]"
       - name: Run test suite
         run: .venv/bin/python -m pytest -q
+
+  browser-wasm-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Playwright Chromium
+        run: |
+          uv venv
+          uv pip install playwright
+          .venv/bin/playwright install --with-deps chromium
+      - name: Run browser WASM E2E suite
+        run: .venv/bin/python scripts/browser_e2e.py

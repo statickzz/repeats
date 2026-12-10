@@ -1,5 +1,6 @@
 // Relate runs directly inside the browser tab (WebAssembly) when no local server is running.
 import init, { RelateDb } from './relate/relate.js';
+import { isWasmTrap } from './relate/trap.js';
 
 const PLACE = `MATCH (p:Place)
 SEARCH p IN (FULLTEXT INDEX place_name FOR $text LIMIT 20) SCORE AS score
@@ -56,9 +57,14 @@ RETURN round(metres) AS metres,
        [r IN rs | round(r.len, 1)] AS seg_lens
 ORDER BY ele_range / metres, from_m LIMIT 60`;
 
-const LONG_ROUTE = `WITH point({latitude: $lat, longitude: $lon}) AS c
-MATCH (s:Junction) WHERE point.distance(s.loc, c) < 600 AND s.block IS NOT NULL
-WITH s ORDER BY point.distance(s.loc, c) LIMIT 1
+const LONG_ENTRY = `WITH point({latitude: $lat, longitude: $lon}) AS c
+MATCH (j:Junction) WHERE point.distance(j.loc, c) < 600 AND j.block IS NOT NULL
+WITH j.block AS blk, j, point.distance(j.loc, c) AS d ORDER BY d
+WITH blk, count(j) AS sz, collect(j)[0] AS s
+ORDER BY sz DESC LIMIT $limit
+RETURN s.id AS id, s.loc.latitude AS lat, s.loc.longitude AS lon`;
+
+const LONG_ROUTE = `MATCH (s:Junction {id: $s})
 MATCH (e:Junction) WHERE e.block IS NOT NULL
   AND point.distance(e.loc, s.loc) >= $dmin AND point.distance(e.loc, s.loc) <= $dmax
 WITH s, e ORDER BY e.id % 199 LIMIT 18
@@ -72,7 +78,7 @@ RETURN round(metres) AS metres,
        [n IN ns | [n.loc.latitude, n.loc.longitude]] AS line,
        [n IN ns | round(n.ele, 1)] AS eles,
        [r IN rs | round(r.len, 1)] AS seg_lens
-ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.15 LIMIT 3`;
+ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.15 LIMIT 6`;
 
 const AMENITIES = `UNWIND $ids AS id MATCH (j:Junction {id: id})
 WITH collect(j) AS js
@@ -128,14 +134,37 @@ const SLICES = {
 
 let wasmReady = false;
 let db = null;
+let memDb = null;
+let memoryBackend = 'memory';
 let currentZone = 'paris';
 let currentMeta = { center: [48.874, 2.376], radius: 1700 };
 
-function run(statement, params) {
+function runOn(targetDb, statement, params) {
   const t = performance.now();
-  const env = JSON.parse(db.execute(statement, params ? JSON.stringify(params) : null));
+  const env = JSON.parse(targetDb.execute(statement, params ? JSON.stringify(params) : null));
   if (env.error) throw new Error(env.error.message || JSON.stringify(env.error));
   return { rows: env.rows, ms: Math.round((performance.now() - t) * 10) / 10 };
+}
+
+function run(statement, params) {
+  return runOn(db, statement, params);
+}
+
+function runMem(statement, params) {
+  return runOn(memDb, statement, params);
+}
+
+function parseLatLon(text) {
+  const m = String(text || '').trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
+function haversineM(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const dlat = (lat2 - lat1) * r;
+  const dlon = (lon2 - lon1) * r;
+  const a = Math.sin(dlat / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(dlon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function load(statement, rows) {
@@ -242,37 +271,67 @@ function buildWorkoutSummary(kind, main, reps) {
   };
 }
 
-// Persistent runner memory stored as nodes & relationships inside the WASM RelateDb.
+// Durable runner memory stored in a dedicated Relate OPFS graph (fallback: in-memory RelateDb).
+async function ensureMemoryDb(snapshot) {
+  if (memDb) return;
+  try {
+    memDb = await RelateDb.open('opfs://repeats-memory');
+    memoryBackend = 'opfs';
+  } catch (_) {
+    memDb = new RelateDb();
+    memoryBackend = 'memory';
+  }
+  runMem("CREATE CONSTRAINT runner_id IF NOT EXISTS FOR (r:Runner) REQUIRE r.id IS UNIQUE");
+  runMem("MERGE (:Runner {id: 'default'})");
+  const existing = getRunnerProfile();
+  const isEmpty = !existing.preference_details.length && !existing.avoided.length && !existing.recent_workouts.length;
+  if (isEmpty && snapshot) hydrateMemory(snapshot);
+}
+
+function canonicalKey(key) {
+  const raw = String(key || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  return PREF_ALIASES[raw] || raw;
+}
+
 function hydrateMemory(snapshot) {
-  run("MERGE (:Runner {id: 'default'})");
+  runMem("MERGE (:Runner {id: 'default'})");
   if (!snapshot) return;
   for (const p of snapshot.preference_details || []) {
-    run(
+    runMem(
       "MATCH (r:Runner {id: 'default'}) MERGE (r)-[:PREFERS]->(p:Preference {key: $key}) SET p.value = $value, p.note = $note, p.updated_at = $ts",
-      { key: p.key, value: String(p.value), note: p.note || '', ts: p.updated_at || Date.now() },
+      { key: canonicalKey(p.key), value: String(p.value), note: p.note || '', ts: p.updated_at || Math.floor(Date.now() / 1000) },
     );
   }
   for (const a of snapshot.avoided || []) {
-    run(
+    runMem(
       "MATCH (r:Runner {id: 'default'}) MERGE (r)-[:AVOIDS]->(a:AvoidedSpot {name: $name}) SET a.reason = $reason, a.updated_at = $ts",
-      { name: a.name, reason: a.reason || '', ts: a.updated_at || Date.now() },
+      { name: a.name, reason: a.reason || '', ts: a.updated_at || Math.floor(Date.now() / 1000) },
     );
   }
   for (const w of snapshot.recent_workouts || []) {
-    run(
+    runMem(
       "MATCH (r:Runner {id: 'default'}) CREATE (r)-[:LOGGED]->(:WorkoutLog {id: $id, city: $city, place: $place, kind: $kind, length_m: $length_m, summary: $summary, created_at: $ts})",
-      { id: w.id || String(Date.now()), city: w.city || currentZone, place: w.place || '', kind: w.kind || 'intervals', length_m: Number(w.length_m || 900), summary: w.summary || '', ts: w.created_at || Date.now() },
+      { id: w.id || String(Date.now()), city: w.city || currentZone, place: w.place || '', kind: w.kind || 'intervals', length_m: Number(w.length_m || 900), summary: w.summary || '', ts: w.created_at || Math.floor(Date.now() / 1000) },
     );
   }
 }
 
 function getRunnerProfile() {
-  const prefs = run("MATCH (:Runner {id: 'default'})-[:PREFERS]->(p:Preference) RETURN p.key AS key, p.value AS value, p.note AS note, p.updated_at AS updated_at ORDER BY p.key").rows;
-  const avoided = run("MATCH (:Runner {id: 'default'})-[:AVOIDS]->(a:AvoidedSpot) RETURN a.name AS name, a.reason AS reason, a.updated_at AS updated_at ORDER BY a.updated_at DESC").rows;
-  const workouts = run("MATCH (:Runner {id: 'default'})-[:LOGGED]->(w:WorkoutLog) RETURN w.id AS id, w.city AS city, w.place AS place, w.kind AS kind, w.length_m AS length_m, w.summary AS summary, w.created_at AS created_at ORDER BY w.created_at DESC LIMIT 10").rows;
+  const prefs = runMem("MATCH (:Runner {id: 'default'})-[:PREFERS]->(p:Preference) RETURN p.key AS key, p.value AS value, p.note AS note, p.updated_at AS updated_at ORDER BY p.key").rows;
+  const avoided = runMem("MATCH (:Runner {id: 'default'})-[:AVOIDS]->(a:AvoidedSpot) RETURN a.name AS name, a.reason AS reason, a.updated_at AS updated_at ORDER BY a.updated_at DESC").rows;
+  const workouts = runMem("MATCH (:Runner {id: 'default'})-[:LOGGED]->(w:WorkoutLog) RETURN w.id AS id, w.city AS city, w.place AS place, w.kind AS kind, w.length_m AS length_m, w.summary AS summary, w.created_at AS created_at ORDER BY w.created_at DESC LIMIT 10").rows;
+  const byKey = new Map();
+  for (const p of prefs) {
+    const ck = canonicalKey(p.key);
+    const prev = byKey.get(ck);
+    if (!prev || (p.updated_at || 0) >= (prev.updated_at || 0)) {
+      byKey.set(ck, { ...p, key: ck });
+    }
+  }
+  const normPrefs = Array.from(byKey.values()).sort((a, b) => a.key.localeCompare(b.key));
   const prefMap = {};
-  prefs.forEach((p) => { prefMap[p.key] = p.value; });
-  return { runner_id: 'default', preferences: prefMap, preference_details: prefs, avoided, recent_workouts: workouts };
+  normPrefs.forEach((p) => { prefMap[p.key] = p.value; });
+  return { runner_id: 'default', backend: memoryBackend, preferences: prefMap, preference_details: normPrefs, avoided, recent_workouts: workouts };
 }
 
 const PREF_ALIASES = {
@@ -292,11 +351,10 @@ const PREF_ALIASES = {
 };
 
 function setPreference(key, value, note = '') {
-  const raw = String(key).trim().toLowerCase().replace(/[-\s]+/g, '_');
-  const k = PREF_ALIASES[raw] || raw;
+  const k = canonicalKey(key);
   const v = String(value).trim();
-  run("MERGE (:Runner {id: 'default'})");
-  run(
+  runMem("MERGE (:Runner {id: 'default'})");
+  runMem(
     "MATCH (r:Runner {id: 'default'}) MERGE (r)-[:PREFERS]->(p:Preference {key: $key}) SET p.value = $value, p.note = $note, p.updated_at = $ts",
     { key: k, value: v, note: String(note || ''), ts: Math.floor(Date.now() / 1000) },
   );
@@ -305,8 +363,8 @@ function setPreference(key, value, note = '') {
 
 function avoidPlace(name, reason = '') {
   const n = String(name).trim();
-  run("MERGE (:Runner {id: 'default'})");
-  run(
+  runMem("MERGE (:Runner {id: 'default'})");
+  runMem(
     "MATCH (r:Runner {id: 'default'}) MERGE (r)-[:AVOIDS]->(a:AvoidedSpot {name: $name}) SET a.reason = $reason, a.updated_at = $ts",
     { name: n, reason: String(reason || ''), ts: Math.floor(Date.now() / 1000) },
   );
@@ -315,8 +373,8 @@ function avoidPlace(name, reason = '') {
 
 function saveWorkout(place, kind, length_m, summary) {
   const id = Math.random().toString(36).slice(2, 10);
-  run("MERGE (:Runner {id: 'default'})");
-  run(
+  runMem("MERGE (:Runner {id: 'default'})");
+  runMem(
     "MATCH (r:Runner {id: 'default'}) CREATE (r)-[:LOGGED]->(:WorkoutLog {id: $id, city: $city, place: $place, kind: $kind, length_m: $length_m, summary: $summary, created_at: $ts})",
     { id, city: currentZone, place: String(place), kind: String(kind), length_m: Number(length_m), summary: String(summary), ts: Math.floor(Date.now() / 1000) },
   );
@@ -324,7 +382,7 @@ function saveWorkout(place, kind, length_m, summary) {
 }
 
 function clearMemory() {
-  run("MATCH (:Runner {id: 'default'})-[:PREFERS|AVOIDS|LOGGED]->(n) DETACH DELETE n");
+  runMem("MATCH (:Runner {id: 'default'})-[:PREFERS|AVOIDS|LOGGED]->(n) DETACH DELETE n");
   return getRunnerProfile();
 }
 
@@ -334,7 +392,11 @@ async function boot(zone = 'paris', memorySnapshot = null) {
     await init({ module_or_path: new URL('./relate/relate_bg.wasm', import.meta.url) });
     wasmReady = true;
   }
+  await ensureMemoryDb(memorySnapshot);
   currentZone = SLICES[zone] ? zone : 'paris';
+  if (db) {
+    try { db.free(); } catch (_) {}
+  }
   db = new RelateDb();
   const data = await (await fetch(SLICES[currentZone])).json();
   currentMeta = { center: data.center, radius: data.radius };
@@ -367,7 +429,6 @@ async function boot(zone = 'paris', memorySnapshot = null) {
   run('CREATE POINT INDEX junction_loc IF NOT EXISTS FOR (j:Junction) ON (j.loc)');
   run('CREATE INDEX junction_block IF NOT EXISTS FOR (j:Junction) ON (j.block)');
   run("CREATE FULLTEXT INDEX place_name IF NOT EXISTS FOR (p:Place) ON EACH [p.name] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-folding'}}");
-  hydrateMemory(memorySnapshot);
   const net = run(`MATCH (a:Junction)-[:RUN]->(b:Junction)
     RETURN [a.loc.latitude, a.loc.longitude, b.loc.latitude, b.loc.longitude] AS s`).rows.map((r) => r.s);
   postMessage({
@@ -380,6 +441,7 @@ async function boot(zone = 'paris', memorySnapshot = null) {
     center: data.center,
     radius: data.radius,
     network: net,
+    memoryBackend,
     memory: getRunnerProfile(),
   });
 }
@@ -406,47 +468,86 @@ function matchesAvoided(text, avoidedNames) {
   });
 }
 
-function filterAvoidedRows(rows, avoidedNames) {
-  if (!avoidedNames || !avoidedNames.length || rows.length <= 1) return rows;
-  const kept = rows.filter((r) => {
-    const sample = (r.ids || []).filter((_, i) => i % Math.max(1, Math.floor((r.ids || []).length / 10)) === 0);
-    if (!sample.length) return true;
+function resolveAvoidedCoords(avoidedNames) {
+  if (!avoidedNames || !avoidedNames.length) return [];
+  const coords = [];
+  for (const spot of avoidedNames) {
+    const f = findPlaces(spot);
+    if (!f.rows.length) continue;
+    const top = f.rows[0];
+    const qCore = normTokens(spot).filter((w) => !GENERIC.has(w));
+    const core = qCore.length ? qCore : normTokens(spot);
+    const cSet = new Set(normTokens(top.name));
+    if (core.length && core.every((w) => cSet.has(w))) {
+      coords.push([Number(top.lat), Number(top.lon)]);
+    }
+  }
+  return coords;
+}
+
+function rowMatchesAvoided(r, avoidedNames, avoidedCoords) {
+  const sample = (r.ids || []).filter((_, i) => i % Math.max(1, Math.floor((r.ids || []).length / 10)) === 0);
+  if (sample.length) {
     const pl = run('UNWIND $ids AS id MATCH (j:Junction {id: id})-[:IN_PLACE]->(p:Place) RETURN collect(DISTINCT p.name) AS names', { ids: sample }).rows;
     const names = (pl[0] && pl[0].names) || [];
-    return !matchesAvoided(names.join(' '), avoidedNames);
-  });
-  return kept.length ? kept : rows;
+    if (matchesAvoided(names.join(' '), avoidedNames)) return true;
+  }
+  if (avoidedCoords && avoidedCoords.length && r.line && r.line.length) {
+    const step = Math.max(1, Math.floor(r.line.length / 12));
+    for (let i = 0; i < r.line.length; i += step) {
+      const [la, lo] = r.line[i];
+      if (avoidedCoords.some(([ala, alo]) => haversineM(la, lo, ala, alo) < 160)) return true;
+    }
+  }
+  return false;
+}
+
+function filterAvoidedRows(rows, avoidedNames, avoidedCoords) {
+  if ((!avoidedNames || !avoidedNames.length) || !rows.length) return { rows, unmet: false };
+  const kept = rows.filter((r) => !rowMatchesAvoided(r, avoidedNames, avoidedCoords));
+  return kept.length ? { rows: kept, unmet: false } : { rows, unmet: true };
 }
 
 function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wants_tracks }) {
   const evidence = [], hops = [], trace = [];
-  const avoidedNames = (getRunnerProfile().avoided || []).map((a) => a.name).filter(Boolean);
+  const prof = getRunnerProfile();
+  const avoidedNames = (prof.avoided || []).map((a) => a.name).filter(Boolean);
+  const avoidedCoords = resolveAvoidedCoords(avoidedNames);
   let place = null;
 
   if (where && (lat == null || lon == null)) {
-    const found = findPlaces(where);
-    trace.push({ title: `Full-text search for "${found.query}"`, cypher: PLACE, ms: found.ms });
-    if (!found.rows.length) {
-      return { error: `No place matches "${where}" in this browser zone. Try another zone or click inside the highlighted area.`, trace };
-    }
-    const p = found.rows[0];
-    lat = p.lat; lon = p.lon;
-    evidence.push(`"${where}" matched ${p.name} (${p.kind})`);
-    hops.push({ node: p.name, label: p.kind });
-    if (p.kind === 'park' || p.kind === 'wood') place = { id: p.id, name: p.name };
-    else if (p.near && p.near.name) {
-      place = p.near;
-      evidence.push(`${p.name} is ${Math.round(p.near.m)} m from ${p.near.name} (NEAR)`);
-      hops.push({ rel: `NEAR (${Math.round(p.near.m)} m)`, node: p.near.name, label: 'park' });
+    const ll = parseLatLon(where);
+    if (ll) {
+      lat = ll[0];
+      lon = ll[1];
+    } else {
+      const found = findPlaces(where);
+      trace.push({ title: `Full-text search for "${found.query}"`, cypher: PLACE, ms: found.ms });
+      if (!found.rows.length) {
+        return { error: `No place matches "${where}" in this browser zone. Try another zone or click inside the highlighted area.`, trace };
+      }
+      const p = found.rows[0];
+      lat = p.lat; lon = p.lon;
+      evidence.push(`"${where}" matched ${p.name} (${p.kind})`);
+      hops.push({ node: p.name, label: p.kind });
+      if (p.kind === 'park' || p.kind === 'wood') place = { id: p.id, name: p.name };
+      else if (p.near && p.near.name) {
+        place = p.near;
+        evidence.push(`${p.name} is ${Math.round(p.near.m)} m from ${p.near.name} (NEAR)`);
+        hops.push({ rel: `NEAR (${Math.round(p.near.m)} m)`, node: p.near.name, label: 'park' });
+      }
     }
   }
 
   let rows = [];
+  let avoidedUnmet = false;
   if (kind === 'hills') {
     if (place && !matchesAvoided(place.name, avoidedNames)) {
       const res = run(HILLS_IN_PLACE, { place: place.id });
       trace.push({ title: `Climbs inside ${place.name}`, cypher: HILLS_IN_PLACE, ms: res.ms });
-      rows = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
+      const flt = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames, avoidedCoords);
+      rows = flt.rows.slice(0, 3);
+      avoidedUnmet = flt.unmet;
       if (rows.length) {
         evidence.push(`${rows.length} climb(s) inside ${place.name} (IN_PLACE), every hop >= 3% (RUN)`);
         hops.push({ rel: 'IN_PLACE + RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
@@ -455,7 +556,9 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     if (!rows.length) {
       const res = run(HILLS_AROUND, { lat, lon });
       trace.push({ title: 'Climbs within 1.5 km', cypher: HILLS_AROUND, ms: res.ms });
-      rows = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
+      const flt = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames, avoidedCoords);
+      rows = flt.rows.slice(0, 3);
+      avoidedUnmet = flt.unmet;
       if (rows.length) {
         evidence.push(`${rows.length} climb(s) within 1.5 km with no crossings (RUN)`);
         hops.push({ rel: 'RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
@@ -463,15 +566,30 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     }
   } else if (kind === 'long') {
     const maxOneWay = Math.max(1800, Math.round(currentMeta.radius * 1.35));
-    const target = Math.min(length > 1200 ? length : 2500, maxOneWay);
-    let res = run(LONG_ROUTE, { lat, lon, target, dmin: 0.45 * target, dmax: 0.85 * target, min_m: 0.65 * target, max_m: 1.4 * target });
-    if (!res.rows.length) {
-      res = run(LONG_ROUTE, { lat, lon, target, dmin: 0.25 * target, dmax: 0.9 * target, min_m: 0.4 * target, max_m: 1.6 * target });
+    const requested = length > 1200 ? length : 2500;
+    const target = Math.min(requested, maxOneWay);
+    const entries = run(LONG_ENTRY, { lat, lon, limit: avoidedNames.length ? 6 : 1 });
+    trace.push({ title: 'Largest nearby uninterrupted block', cypher: LONG_ENTRY, ms: entries.ms });
+    let startEntry = entries.rows[0];
+    if (startEntry && avoidedCoords.length) {
+      const safe = entries.rows.find((e) => !avoidedCoords.some(([ala, alo]) => haversineM(e.lat, e.lon, ala, alo) < 160));
+      if (safe) startEntry = safe;
     }
-    trace.push({ title: `Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]`, cypher: LONG_ROUTE, ms: res.ms });
-    rows = res.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+    if (startEntry) {
+      let res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.45 * target, dmax: 0.85 * target, min_m: 0.65 * target, max_m: 1.4 * target });
+      if (!res.rows.length) {
+        res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.25 * target, dmax: 0.9 * target, min_m: 0.4 * target, max_m: 1.6 * target });
+      }
+      trace.push({ title: 'Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]', cypher: LONG_ROUTE, ms: res.ms });
+      const flt = filterAvoidedRows(res.rows, avoidedNames, avoidedCoords);
+      avoidedUnmet = flt.unmet;
+      rows = flt.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+    }
     if (rows.length) {
       evidence.push(`${rows[0].metres} m outbound route via RUN|CROSS: ${rows[0].interruptions} crossings, ${rows[0].traffic_lights} traffic lights`);
+      if (requested > maxOneWay) {
+        evidence.push(`browser demo slice covers a ${(currentMeta.radius / 1000).toFixed(1)} km radius (capped at ${(maxOneWay / 1000).toFixed(1)} km outbound; run repeats ui locally for full-city long runs)`);
+      }
       hops.push({ rel: 'RUN|CROSS (0 signals)', node: `${rows[0].metres} m`, label: 'route' });
     }
   } else {
@@ -492,11 +610,16 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       return s;
     };
     allRows.sort((a, b) => score(a) - score(b));
-    rows = filterAvoidedRows(distinct(allRows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
+    const flt = filterAvoidedRows(distinct(allRows, avoidedNames.length ? 8 : 3), avoidedNames, avoidedCoords);
+    rows = flt.rows.slice(0, 3);
+    avoidedUnmet = flt.unmet;
     if (rows.length) {
       evidence.push(`${rows[0].metres} m uninterrupted stretch with zero crossings or traffic lights (SHORTEST 1 RUN)`);
       hops.push({ rel: 'SHORTEST 1 RUN', node: `${rows[0].metres} m flat`, label: 'stretch' });
     }
+  }
+  if (avoidedUnmet && rows.length) {
+    evidence.push('no alternative outside avoided spot(s) was available within this slice radius');
   }
 
   const options = rows.map(({ ids, eles, seg_lens, ...r }) => ({
@@ -584,19 +707,31 @@ function handleToolCall(name, args = {}) {
     return { result: f.rows };
   }
   if (name === 'find_tracks') {
-    const f = findPlaces(args.where || '');
-    const lat = f.rows.length ? f.rows[0].lat : currentMeta.center[0];
-    const lon = f.rows.length ? f.rows[0].lon : currentMeta.center[1];
+    const ll = parseLatLon(args.where);
+    let lat = currentMeta.center[0], lon = currentMeta.center[1];
+    if (ll) {
+      lat = ll[0]; lon = ll[1];
+    } else if (args.where) {
+      const f = findPlaces(args.where);
+      if (f.rows.length) { lat = f.rows[0].lat; lon = f.rows[0].lon; }
+    }
     const tr = run(TRACKS_AROUND, { lat, lon, radius: Number(args.radius_m || 2500) });
     return { result: { tracks: tr.rows }, tracks: tr.rows };
   }
   if (name === 'plan_session') {
+    const prefs = (getRunnerProfile().preferences) || {};
+    const lit = args.lit_priority !== undefined && args.lit_priority !== null
+      ? Boolean(args.lit_priority)
+      : String(prefs.lit_priority || '').toLowerCase() === 'true';
+    const surf = args.surface && ['any', 'paved', 'soft'].includes(args.surface)
+      ? args.surface
+      : (['paved', 'soft'].includes(prefs.surface) ? prefs.surface : 'any');
     const plan = answer({
       where: args.where,
       kind: args.kind || 'intervals',
       length: Number(args.length_m || (args.kind === 'long' ? 2500 : 900)),
-      lit_priority: Boolean(args.lit_priority),
-      surface: args.surface || 'any',
+      lit_priority: lit,
+      surface: surf,
       reps: Number(args.reps || 0) || null,
     });
     const compact = {
@@ -608,7 +743,7 @@ function handleToolCall(name, args = {}) {
       workout: plan.workout ? { label: plan.workout.label, total_m: plan.workout.total_m } : null,
       error: plan.error,
     };
-    return { result: compact, plan };
+    return { result: compact, plan: plan.error ? null : plan };
   }
   throw new Error(`Unknown tool: ${name}`);
 }
@@ -628,6 +763,10 @@ onmessage = (e) => {
       const out = handleToolCall(msg.name, msg.args);
       postMessage({ type: 'tool_result', reqId: msg.reqId, ...out });
     } catch (err) {
+      if (isWasmTrap(err)) {
+        postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });
+        return;
+      }
       postMessage({ type: 'tool_result', reqId: msg.reqId, error: String(err.message || err) });
     }
     return;
@@ -635,6 +774,10 @@ onmessage = (e) => {
   try {
     postMessage({ type: 'answer', plan: answer(msg), memory: getRunnerProfile() });
   } catch (err) {
+    if (isWasmTrap(err)) {
+      postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });
+      return;
+    }
     postMessage({ type: 'answer', error: String(err.message || err) });
   }
 };

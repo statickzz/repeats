@@ -109,8 +109,9 @@ ENTRY = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
 MATCH (j:Junction)-[:IN_BLOCK]->(b:Block) WHERE point.distance(j.loc, c) < 600
 WITH b, j ORDER BY point.distance(j.loc, c)
-WITH b, collect(j)[0] AS s ORDER BY b.m DESC LIMIT 1
-RETURN s.id AS id, b.id AS zone, round(b.m) AS zone_m"""
+WITH b, collect(j)[0] AS s ORDER BY b.m DESC LIMIT $limit
+RETURN s.id AS id, b.id AS zone, round(b.m) AS zone_m,
+       s.loc.latitude AS lat, s.loc.longitude AS lon"""
 
 APPROACH = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
@@ -499,11 +500,22 @@ class Planner:
     def long_route(self, lat, lon, one_way_m=5000, geometry=False,
                    avoided: list[str] | None = None) -> dict | None:
         """A one-way route of about `one_way_m` metres that never meets a traffic light."""
-        entry = self._q(ENTRY, {"lat": lat, "lon": lon}, title="Find largest nearby uninterrupted block")
-        if not entry:
+        avoided_coords = self._resolve_avoided_coords(avoided) if avoided else []
+        entries = self._q(
+            ENTRY,
+            {"lat": lat, "lon": lon, "limit": 6 if avoided else 1},
+            title="Find largest nearby uninterrupted block",
+        )
+        if not entries:
             return None
+        chosen = entries[0]
+        if avoided_coords:
+            for cand in entries:
+                if not any(_haversine_m(cand["lat"], cand["lon"], alat, alon) < 160.0 for alat, alon in avoided_coords):
+                    chosen = cand
+                    break
         params = {
-            "s": entry[0]["id"],
+            "s": chosen["id"],
             "target": float(one_way_m),
             "dmin": 0.52 * one_way_m,
             "dmax": 0.85 * one_way_m,
@@ -536,7 +548,7 @@ class Planner:
             }
             for r in pool
         ]
-        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        filtered, _ = _filter_avoided(described, avoided, avoided_coords)
         return filtered[0]
 
     def tracks(self, lat: float, lon: float, radius: int = 2500, n: int = 5) -> list[dict]:
@@ -668,19 +680,26 @@ class Planner:
             if plan["options"]:
                 main = plan["options"][0]
                 plan["main"] = main
-                app = self._q(
-                    APPROACH,
-                    {"lat": lat, "lon": lon, "to": main["ids"][0]},
-                    title="Approach route via SHORTEST 1 [:SEG]",
-                )
-                if app:
-                    approach = {k: v for k, v in app[0].items() if k != "ids"}
-                    if geometry and len(app[0]["ids"]) >= 2:
-                        approach["line"] = self.describe(app[0]["ids"], geometry=True).get("line", [])
-                    plan["approach"] = approach
+                if avoided and _matches_avoided(main, avoided, self._resolve_avoided_coords(avoided)):
+                    evidence.append("no alternative outside avoided spot(s) was available within search radius")
+                approach_targets = plan["options"] if geometry else [main]
+                for idx, opt in enumerate(approach_targets):
+                    app = self._q(
+                        APPROACH,
+                        {"lat": lat, "lon": lon, "to": opt["ids"][0]},
+                        title="Approach route via SHORTEST 1 [:SEG]" if idx == 0 else None,
+                    )
+                    if app:
+                        opt_app = {k: v for k, v in app[0].items() if k != "ids"}
+                        if geometry and len(app[0]["ids"]) >= 2:
+                            opt_app["line"] = self.describe(app[0]["ids"], geometry=True).get("line", [])
+                        opt["approach"] = opt_app
+                    else:
+                        opt["approach"] = None
+                approach = main.get("approach")
+                plan["approach"] = approach
+                if approach:
                     evidence.append(f"{int(approach['metres'])} m approach, {approach['interruptions']} crossings (SEG)")
-                else:
-                    plan["approach"] = None
                 plan["amenities"] = self.amenities(main["ids"])
                 a = plan["amenities"]
                 if a.get("water_m") is not None:

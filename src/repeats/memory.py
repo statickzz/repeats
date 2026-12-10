@@ -39,6 +39,13 @@ PREFERENCE_ALIASES = {
 }
 
 
+def default_memory_store_for(store_path: str | None) -> str:
+    """Anchor runner_memory.rl alongside the city .rl store so CWD changes (e.g. MCP hosts) stay consistent."""
+    if not store_path:
+        return str(Path(DEFAULT_MEMORY_STORE).resolve())
+    return str(Path(store_path).resolve().parent / "runner_memory.rl")
+
+
 def canonical_preference_key(key: str) -> str:
     raw = key.strip().lower().replace("-", "_").replace(" ", "_")
     return PREFERENCE_ALIASES.get(raw, raw)
@@ -120,10 +127,17 @@ class RunnerMemory:
                     {"rid": runner_id},
                 )
             ]
+            pref_by_key: dict[str, dict] = {}
+            for row in prefs:
+                ck = canonical_preference_key(row["key"])
+                prev = pref_by_key.get(ck)
+                if prev is None or (row.get("updated_at") or 0) >= (prev.get("updated_at") or 0):
+                    pref_by_key[ck] = {**row, "key": ck}
+            normalized_prefs = [pref_by_key[k] for k in sorted(pref_by_key)]
             return {
                 "runner_id": runner_id,
-                "preferences": {p["key"]: p["value"] for p in prefs},
-                "preference_details": prefs,
+                "preferences": {p["key"]: p["value"] for p in normalized_prefs},
+                "preference_details": normalized_prefs,
                 "avoided": avoided,
                 "recent_workouts": workouts,
             }
