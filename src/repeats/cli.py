@@ -17,7 +17,7 @@ import sys
 
 from .agent import ask_coach
 from .mcp_server import main as serve, slim
-from .planner import Planner, to_gpx
+from .planner import Planner, _hill_bounds, to_gpx
 
 
 def resolve_cli_store(cmd: str, explicit_store: str | None) -> str:
@@ -55,7 +55,8 @@ def main(argv=None):
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("where", help="place name or 'lat,lon'")
-        p.add_argument("--length", type=int, default=900 if name != "long" else 5000, help="metres")
+        default_len = 5000 if name == "long" else (None if name == "hills" else 900)
+        p.add_argument("--length", type=int, default=default_len, help="metres")
         p.add_argument("--lit", action="store_true", help="prioritize lit segments")
         p.add_argument("--surface", choices=["any", "paved", "soft"], default="any")
         p.add_argument("--gpx", help="write the main part as a GPX file")
@@ -109,8 +110,11 @@ def main(argv=None):
                     lit_priority=a.lit, surface=a.surface,
                 )
             elif a.cmd == "hills":
-                found = (pl.hills(place=loc["park"]["id"], geometry=bool(a.gpx)) if loc.get("park") else []) \
-                    or pl.hills(loc["lat"], loc["lon"], geometry=bool(a.gpx))
+                min_m, max_m = _hill_bounds(a.length)
+                found = (
+                    pl.hills(place=loc["park"]["id"], min_m=min_m, max_m=max_m, geometry=bool(a.gpx))
+                    if loc.get("park") else []
+                ) or pl.hills(loc["lat"], loc["lon"], min_m=min_m, max_m=max_m, geometry=bool(a.gpx))
             else:
                 r = pl.long_route(loc["lat"], loc["lon"], one_way_m=a.length, geometry=bool(a.gpx))
                 found = [r] if r else []

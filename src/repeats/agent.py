@@ -54,6 +54,7 @@ Rules:
   - For long runs (`kind="long"`), the route is OUT-AND-BACK, so ALWAYS pass `length_m = total_distance_m / 2` (for a "10 km long run", pass `length_m=5000`, NOT `10000`).
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
+- Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
 - In your reply, name the chosen spot, cite the key numbers (distance, elevation, car-free %, avoided traffic lights, approach, nearby water/toilets/tram, full workout volume), and briefly explain how the Relate graph connected the context."""
 
 _LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
@@ -66,6 +67,10 @@ def _save_local_session(sid: str, state: dict) -> None:
     _LOCAL_SESSIONS.move_to_end(sid)
     while len(_LOCAL_SESSIONS) > _MAX_LOCAL_SESSIONS:
         _LOCAL_SESSIONS.popitem(last=False)
+
+
+def clear_local_sessions() -> None:
+    _LOCAL_SESSIONS.clear()
 
 
 _NON_PLACE_WORDS = {
@@ -216,13 +221,12 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
                 explicit_where = place
             break
     if not explicit_where:
-        loc_m = re.search(
+        for loc_m in re.finditer(
             r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
             r"([a-z0-9][a-z0-9 '\-]{2,32}?)"
-            r"(?=\s*(?:,|\.|;|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running)\b|$))",
+            r"(?=\s*(?:,|\.|;|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))",
             loc_low,
-        )
-        if loc_m:
+        ):
             cand = loc_m.group(1).strip()
             first_word = cand.split()[0] if cand else ""
             if (
@@ -232,6 +236,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
                 and not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand)
             ):
                 explicit_where = cand
+                break
     where = explicit_where or base["where"]
     has_workout_intent = bool(explicit_kind or has_distance_spec or wants_tracks or explicit_where or reps_m)
 

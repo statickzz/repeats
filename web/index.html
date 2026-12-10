@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>repeats — Where to run today's workout</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M7 22l6-12 5 7 4-6 3 11' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin=""></script>
 <style>
   :root {
     --stone-50: #fafaf9;
@@ -1075,8 +1075,8 @@ function drawPlanOnMap(plan, idx = 0) {
     bounds.push(m);
   });
 
-  if (bounds.length) map.fitBounds(L.featureGroup(bounds).getBounds().pad(0.35));
-  else if (main && main.line && main.line.length) map.fitBounds(L.polyline(main.line).getBounds().pad(0.35));
+  if (bounds.length) map.fitBounds(L.featureGroup(bounds).getBounds().pad(0.35), { maxZoom: 16 });
+  else if (main && main.line && main.line.length) map.fitBounds(L.polyline(main.line).getBounds().pad(0.35), { maxZoom: 16 });
 }
 
 function setWorking(msg) {
@@ -1376,7 +1376,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
 
   const prevHistoryLen = browserChatContents.length;
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -1535,17 +1535,31 @@ function parseBrowserPrompt(text, prevState) {
 
   let zone = base.zone;
   let explicitWhere = null;
-  if (/\b(buttes|chaumont|villette|paris)\b/.test(locLow)) { zone = 'paris'; explicitWhere = 'parc des buttes-chaumont'; }
-  else if (/\b(mirail|lormont|cenon|mairie)\b/.test(locLow)) { zone = 'mirail'; explicitWhere = /\blormont\b/.test(locLow) ? 'lormont' : (/\bcenon\b/.test(locLow) ? 'cenon' : 'parc du mirail'); }
-  else if (/\b(chartrons|quinconces|jardin public|bordeaux)\b/.test(locLow)) { zone = 'centre'; explicitWhere = /chartrons/.test(locLow) ? 'chartrons' : (/jardin public/.test(locLow) ? 'jardin public' : 'quinconces'); }
-  else {
-    const locM = locLow.match(/\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,30}?)(?=\s*(?:,|\.|;|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|avec|sans|plat)\b|$))/);
-    if (locM) {
-      const cand = locM[1].trim();
-      const firstWord = cand.split(/\s+/)[0] || '';
-      if (cand && !/^\d+(?::\d{2})?(?:\s*km|\s*m)?$/.test(cand) && !nonPlaceWords.has(cand) && !nonPlaceWords.has(firstWord)) {
-        explicitWhere = cand;
+  const locRegex = /\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,32}?)(?=\s*(?:,|\.|;|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|avec|sans|plat|near|around|along|from|in|at|vers)\b|$))/g;
+  for (const locM of locLow.matchAll(locRegex)) {
+    const cand = locM[1].trim();
+    const firstWord = cand.split(/\s+/)[0] || '';
+    if (cand && !/^\d+(?::\d{2})?(?:\s*km|\s*m)?$/.test(cand) && !nonPlaceWords.has(cand) && !nonPlaceWords.has(firstWord)) {
+      explicitWhere = cand;
+      break;
+    }
+  }
+  if (/\b(buttes|chaumont|villette|paris)\b/.test(locLow)) {
+    zone = 'paris';
+    if (!explicitWhere || /\b(buttes|chaumont|paris)\b/.test(explicitWhere)) {
+      if (!explicitWhere || explicitWhere === 'paris' || /\b(buttes|chaumont)\b/.test(explicitWhere)) {
+        explicitWhere = 'parc des buttes-chaumont';
       }
+    }
+  } else if (/\b(mirail|lormont|cenon|parc de la mairie)\b/.test(locLow)) {
+    zone = 'mirail';
+    if (!explicitWhere) {
+      explicitWhere = /\blormont\b/.test(locLow) ? 'lormont' : (/\bcenon\b/.test(locLow) ? 'cenon' : 'parc du mirail');
+    }
+  } else if (/\b(chartrons|quinconces|jardin public|bordeaux)\b/.test(locLow)) {
+    zone = 'centre';
+    if (!explicitWhere || explicitWhere === 'bordeaux') {
+      explicitWhere = /chartrons/.test(locLow) ? 'chartrons' : (/jardin public/.test(locLow) ? 'jardin public' : 'quinconces');
     }
   }
   const where = explicitWhere || base.where;
@@ -1693,7 +1707,12 @@ async function runDirectSearch() {
       const res = await fetch(`/api/session?${qs}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Search failed');
-      appendModelTurn({ answer: (data.evidence || []).join(' · '), modeLabel: 'Direct Relate graph', plan: data });
+      const evTxt = (data.evidence || []).join(' · ');
+      const noMatch = !data.main && !(data.tracks && data.tracks.length);
+      const ans = noMatch
+        ? `${evTxt ? evTxt + '. ' : ''}No matching uninterrupted ${kind} segment was found here; try another workout type or nearby area.`
+        : (evTxt || 'Direct graph query completed.');
+      appendModelTurn({ answer: ans, modeLabel: 'Direct Relate graph', plan: data });
       setWorking('');
     } else if (worker) {
       worker._pendingCoach = null;
@@ -1813,8 +1832,13 @@ function startWasmMode() {
     const trackNote = plan.tracks && plan.tracks.length
       ? `Nearby tracks: ${plan.tracks.slice(0, 3).map((t) => `${t.name} (${t.len_m || '?'} m, ${Math.round(t.from_m)} m away)`).join(', ')}. `
       : '';
+    const evText = (plan.evidence || []).join(' · ');
+    const noMatch = !plan.main && !(plan.tracks && plan.tracks.length);
+    const bodyText = noMatch
+      ? `${evText ? evText + '. ' : ''}No matching uninterrupted ${plan.kind || 'workout'} segment was found in this area; try another workout type or nearby spot.`
+      : (evText ? `${evText}.` : 'Workout search complete.');
     appendModelTurn({
-      answer: `${prefNote}${trackNote}${(plan.evidence || []).join(' · ')}.`,
+      answer: `${prefNote}${trackNote}${bodyText}`,
       toolCalls: calls.length ? calls : null,
       modeLabel: pc && pc.llmError ? 'Browser fallback (Gemini error)' : 'Browser Relate (zero server)',
       plan,
@@ -1877,6 +1901,7 @@ async function boot() {
     $('toggle-filters').classList.toggle('active', open);
   };
   $('clear-memory').onclick = async () => {
+    browserState = null;
     if (appMode === 'local') {
       const res = await fetch('/api/memory', { method: 'DELETE' });
       if (res.ok) renderMemoryBar(await res.json());

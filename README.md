@@ -100,7 +100,7 @@ You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 48 tests (45 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
+.venv/bin/python -m pytest -q    # 50 tests (47 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
 python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + OPFS (also run in CI)
 ```
 

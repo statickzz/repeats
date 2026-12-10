@@ -273,6 +273,8 @@ def test_workout_parser_and_local_coach(monkeypatch, tmp_path):
     assert 935 <= p_apos["length_m"] <= 945 and p_apos["reps"] == 4
     assert parse_workout_prompt("intervals along the quais", city_name="Paris")["where"] == "quai de la tournelle"
     assert parse_workout_prompt("intervals along the quais", city_name="Bordeaux")["where"] == "quai des chartrons"
+    p_multi_prep = parse_workout_prompt("10 km long run in the evening near Place des Vosges", city_name="Paris")
+    assert p_multi_prep["where"] == "place des vosges" and p_multi_prep["kind"] == "long" and p_multi_prep["lit_priority"] is True
     unk = asyncio.run(ask_coach(STORE, "intervals near Atlantisxyz", api_key="", default_where="quinconces", city_name="Bordeaux", memory_store=mem_store))
     assert "could not find" in unk["answer"].lower() and unk["plan"]["main"] is not None
 
@@ -322,8 +324,15 @@ def test_web_api_endpoints(monkeypatch, tmp_path):
     assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "surface": "sand"}).status_code == 400
     assert client.post("/api/coach", content="{bad json", headers={"content-type": "application/json"}).status_code == 400
     assert client.post("/api/gpx", content="{bad json", headers={"content-type": "application/json"}).status_code == 400
+    assert client.post("/api/gpx", json={"line": ["bad"]}).status_code == 400
+    assert client.post("/api/gpx", json={"line": [[44.84, "nan"]]}).status_code == 400
     gpx_ok = client.post("/api/gpx", json={"line": [[44.84, -0.57], [44.85, -0.58]], "name": "Quais & Parc"})
     assert gpx_ok.status_code == 200 and "&amp;" in gpx_ok.text
+
+    # Clearing memory resets in-session fallback state too.
+    assert client.delete("/api/memory").status_code == 200
+    after_clear = client.post("/api/coach", json={"prompt": "4x4 min intervals near quinconces", "city": "bordeaux", "session_id": sid})
+    assert after_clear.status_code == 200 and after_clear.json()["parsed"]["lit_priority"] is False
 
 
 def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
@@ -354,6 +363,14 @@ def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
     export_slice(STORE, str(out_slice), 44.8440, -0.5738, 600)
     sliced = json.loads(out_slice.read_text(encoding="utf-8"))
     assert len(sliced["junctions"]) > 100 and len(sliced["run"]) > 100
+
+
+def test_hill_bounds_helper():
+    from repeats.planner import _hill_bounds
+
+    assert _hill_bounds(None) == (150, 400)
+    assert _hill_bounds(900) == (150, 400)
+    assert _hill_bounds(200) == (120, 280)
 
 
 def test_elevation_region_detection():

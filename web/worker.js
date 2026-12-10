@@ -55,7 +55,10 @@ RETURN round(metres) AS metres,
        [n IN ns | [n.loc.latitude, n.loc.longitude]] AS line,
        [n IN ns | round(n.ele, 1)] AS eles,
        [r IN rs | round(r.len, 1)] AS seg_lens
-ORDER BY ele_range / metres, from_m LIMIT 60`;
+ORDER BY (ele_range / metres
+          + CASE WHEN $prefer_lit THEN 0.035 * (1.0 - lit) ELSE 0.0 END
+          + CASE WHEN $prefer_soft THEN 0.03 * (1.0 - soft) ELSE 0.0 END), from_m
+LIMIT 80`;
 
 const NEAREST_JUNCTION = `WITH point({latitude: $lat, longitude: $lon}) AS c
 MATCH (a:Junction) WHERE point.distance(a.loc, c) < 800
@@ -545,14 +548,14 @@ function resolveAvoidedCoords(avoidedNames) {
 }
 
 function rowMatchesAvoided(r, avoidedNames, avoidedCoords) {
-  const sample = (r.ids || []).filter((_, i) => i % Math.max(1, Math.floor((r.ids || []).length / 10)) === 0);
+  const sample = (r.ids || []).filter((_, i) => i % Math.max(1, Math.floor((r.ids || []).length / 60)) === 0);
   if (sample.length) {
     const pl = run('UNWIND $ids AS id MATCH (j:Junction {id: id})-[:IN_PLACE]->(p:Place) RETURN collect(DISTINCT p.name) AS names', { ids: sample }).rows;
     const names = (pl[0] && pl[0].names) || [];
     if (matchesAvoided(names.join(' '), avoidedNames)) return true;
   }
   if (avoidedCoords && avoidedCoords.length && r.line && r.line.length) {
-    const step = Math.max(1, Math.floor(r.line.length / 12));
+    const step = Math.max(1, Math.floor(r.line.length / 60));
     for (let i = 0; i < r.line.length; i += step) {
       const [la, lo] = r.line[i];
       if (avoidedCoords.some(([ala, alo]) => haversineM(la, lo, ala, alo) < 160)) return true;
@@ -597,6 +600,12 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       }
     }
   }
+  if (lat != null && lon != null && haversineM(lat, lon, currentMeta.center[0], currentMeta.center[1]) > currentMeta.radius * 1.15) {
+    return {
+      error: 'Those coordinates are outside the loaded browser zone. Click inside the highlighted area or switch zone.',
+      trace,
+    };
+  }
 
   let rows = [];
   let avoidedUnmet = false;
@@ -625,7 +634,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     }
   } else if (kind === 'long') {
     const maxOneWay = Math.max(1800, Math.round(currentMeta.radius * 1.35));
-    const requested = length > 1200 ? length : 2500;
+    const requested = length >= 1000 ? length : 2500;
     const target = Math.min(requested, maxOneWay);
     const entries = run(LONG_ENTRY, { lat, lon, limit: 6 });
     trace.push({ title: 'Largest nearby uninterrupted blocks', cypher: LONG_ENTRY, ms: entries.ms });
@@ -634,6 +643,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       const safe = orderedEntries.filter((e) => !avoidedCoords.some(([ala, alo]) => haversineM(e.lat, e.lon, ala, alo) < 160));
       if (safe.length) orderedEntries = [...safe, ...orderedEntries.filter((e) => !safe.includes(e))];
     }
+    let fallbackLong = null;
     for (let idx = 0; idx < orderedEntries.length; idx++) {
       const startEntry = orderedEntries[idx];
       let res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.45 * target, dmax: 0.85 * target, min_m: 0.65 * target, max_m: 1.4 * target });
@@ -641,12 +651,18 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
         res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.25 * target, dmax: 0.9 * target, min_m: 0.4 * target, max_m: 1.6 * target });
       }
       if (idx === 0) trace.push({ title: 'Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]', cypher: LONG_ROUTE, ms: res.ms });
-      if (res.rows.length) {
-        const flt = filterAvoidedRows(res.rows, avoidedNames, avoidedCoords);
-        avoidedUnmet = flt.unmet;
+      if (!res.rows.length) continue;
+      const flt = filterAvoidedRows(res.rows, avoidedNames, avoidedCoords);
+      if (!flt.unmet) {
         rows = flt.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+        avoidedUnmet = false;
         break;
       }
+      if (!fallbackLong) fallbackLong = flt.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+    }
+    if (!rows.length && fallbackLong) {
+      rows = fallbackLong;
+      avoidedUnmet = true;
     }
     if (rows.length) {
       evidence.push(`${rows[0].metres} m outbound route via RUN|CROSS: ${rows[0].interruptions} crossings, ${rows[0].traffic_lights} traffic lights`);
@@ -657,11 +673,12 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     }
   } else {
     const L = length || 900;
-    let res = run(STRETCH, { lat, lon, L, min_crow: 0.6 });
+    const sp = { lat, lon, L, prefer_lit: Boolean(lit_priority), prefer_soft: surface === 'soft' };
+    let res = run(STRETCH, { ...sp, min_crow: 0.6 });
     trace.push({ title: `Uninterrupted ${L} m stretches via SHORTEST 1 [:RUN]`, cypher: STRETCH, ms: res.ms });
     let allRows = res.rows;
-    if (allRows.length < 3) {
-      const curved = run(STRETCH, { lat, lon, L, min_crow: 0.2 });
+    if (allRows.length < 3 || surface === 'soft') {
+      const curved = run(STRETCH, { ...sp, min_crow: 0.2 });
       trace.push({ title: `Curved park ${L} m stretches via SHORTEST 1 [:RUN]`, cypher: STRETCH, ms: curved.ms });
       allRows = allRows.concat(curved.rows);
     }

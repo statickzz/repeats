@@ -135,13 +135,22 @@ def main() -> None:
             assert page.evaluate("resultsLayer.getLayers().length === 0 && clickPoint === null"), "Map layers were not cleared"
             print("WASM manual zone switch cleanup OK")
 
-            # 7. Long run via direct tool call with lat,lon coordinates works cleanly
+            # 7. Long run via direct tool call with lat,lon coordinates works cleanly & out-of-bounds is rejected
             lr_ok = page.evaluate("""async () => {
               const res = await callWorkerTool('plan_session', { where: '44.8440,-0.5738', kind: 'long', length_m: 5000 });
-              return res.result && res.result.main && res.result.main.traffic_lights === 0 && res.result.evidence.some((e) => e.includes('browser demo slice'));
+              const oob = await callWorkerTool('plan_session', { where: '40.7128,-74.0060', kind: 'intervals', length_m: 900 });
+              const p1 = parseBrowserPrompt('10 km long run in the evening near Bassin de la Villette', null);
+              const p2 = parseBrowserPrompt('intervals near Mairie du 19e', { zone: 'paris', where: 'parc des buttes-chaumont', kind: 'intervals', length: 900, lit_priority: false, surface: 'any', reps: null, wants_tracks: false });
+              return Boolean(
+                res.result && res.result.main && res.result.main.traffic_lights === 0
+                && res.result.evidence.some((e) => e.includes('browser demo slice'))
+                && oob.result && oob.result.error && oob.result.error.toLowerCase().includes('outside')
+                && p1.zone === 'paris' && p1.where === 'bassin de la villette'
+                && p2.zone === 'paris' && p2.where === 'mairie du 19e'
+              );
             }""")
-            assert lr_ok, "Browser long run with lat,lon failed or lacked transparent slice-cap note"
-            print("WASM lat,lon long run + slice-cap transparency OK")
+            assert lr_ok, "Browser lat,lon long run / OOB check / zone parser checks failed"
+            print("WASM lat,lon long run, OOB guard & browser zone parser checks OK")
 
             # 8. Negation parsing in browser: 'paved, not soft trails' must save surface=paved
             page.fill("#prompt", "Remember I prefer paved roads, not soft trails")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -12,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .agent import ask_coach
+from .agent import ask_coach, clear_local_sessions
 from .cities import discover_cities, point_in_bounds
 from .memory import default_memory_store_for, get_runner_memory
 from .planner import to_gpx
@@ -137,6 +138,7 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
     async def api_memory(request: Request):
         if request.method == "DELETE":
             memory.clear()
+            clear_local_sessions()
         return JSONResponse(memory.get_profile())
 
     async def api_gpx(request: Request):
@@ -146,11 +148,22 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
             return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
-        line = body.get("line") or []
+        raw_line = body.get("line")
         name = str(body.get("name") or "repeats")
-        if not line:
-            return JSONResponse({"error": "Empty line"}, status_code=400)
-        xml = to_gpx(line, name)
+        if not isinstance(raw_line, list) or not raw_line:
+            return JSONResponse({"error": "Empty or invalid 'line'"}, status_code=400)
+        clean_line: list[list[float]] = []
+        for pt in raw_line:
+            if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+                return JSONResponse({"error": "Each point in 'line' must be a [lat, lon] pair"}, status_code=400)
+            try:
+                lat_v, lon_v = float(pt[0]), float(pt[1])
+            except (TypeError, ValueError):
+                return JSONResponse({"error": "Coordinates in 'line' must be numeric"}, status_code=400)
+            if not (math.isfinite(lat_v) and math.isfinite(lon_v)):
+                return JSONResponse({"error": "Coordinates in 'line' must be finite"}, status_code=400)
+            clean_line.append([lat_v, lon_v])
+        xml = to_gpx(clean_line, name)
         return Response(
             content=xml,
             media_type="application/gpx+xml",

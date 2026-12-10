@@ -65,6 +65,12 @@ def test_paris_bois_de_vincennes_all_workout_types():
         assert plan["main"] is not None, f"Bois de Vincennes {kind} returned no route"
 
 
+def test_paris_soft_surface_pushdown_finds_park_trails():
+    worker = get_store_worker(PARIS_STORE)
+    soft_plan = worker.run(lambda pl: pl.session("Jardin du Luxembourg", kind="intervals", length=900, surface="soft"))
+    assert soft_plan["main"] is not None and soft_plan["main"]["soft"] >= 0.4
+
+
 def test_custom_city_introspection_computes_real_bounds(tmp_path):
     import shutil
     from repeats.cities import discover_cities, point_in_bounds

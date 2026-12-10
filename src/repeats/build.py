@@ -229,7 +229,7 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
             dist += hav(p.coords[prev], p.coords[cur])
             geom.append(p.coords[cur])
             if cur in junction_ids or cur == ns[-1]:
-                if cur != start and dist > 0:
+                if cur != start and round(dist, 1) > 0:
                     if lit_tag is not None:
                         lit, src = ("no" if lit_tag in ("no", "disused") else "yes"), "tag"
                     elif lamp_share(geom) >= 0.5:

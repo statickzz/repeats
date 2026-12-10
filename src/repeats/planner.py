@@ -67,7 +67,10 @@ RETURN b.id AS zone, round(b.m) AS zone_m, round(metres) AS metres,
        round(point.distance(s.loc, e.loc) / metres, 2) AS straight,
        round(point.distance(s.loc, c)) AS from_m, [n IN ns | n.id] AS ids,
        [n IN ns | round(n.ele, 1)] AS eles, [r IN rs | round(r.len, 1)] AS seg_lens
-ORDER BY ele_range / metres, from_m LIMIT 60"""
+ORDER BY (ele_range / metres
+          + CASE WHEN $prefer_lit THEN 0.035 * (1.0 - lit) ELSE 0.0 END
+          + CASE WHEN $prefer_soft THEN 0.03 * (1.0 - soft) ELSE 0.0 END), from_m
+LIMIT 80"""
 
 HILLS_AROUND = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
@@ -291,7 +294,7 @@ def _matches_avoided(item: dict, avoided: list[str] | None,
                 pts.append((float(ep["lat"]), float(ep["lon"])))
         line = item.get("line") or []
         if line:
-            step = max(1, len(line) // 10)
+            step = max(1, len(line) // 60)
             for pt in line[::step]:
                 pts.append((float(pt[0]), float(pt[1])))
         for alat, alon in avoided_coords:
@@ -322,6 +325,14 @@ def _build_profile(eles: list[float] | None, seg_lens: list[float] | None) -> li
         dist += seg_len
         pts.append([round(dist, 1), ele])
     return pts
+
+
+def _hill_bounds(length: int | None) -> tuple[int, int]:
+    """Derive hill min/max metres from an explicit target length, defaulting to 150-400 m."""
+    if length is None or length == 900 or not (100 <= int(length) <= 600):
+        return 150, 400
+    target = int(length)
+    return max(100, int(round(0.6 * target))), min(600, max(200, int(round(1.4 * target))))
 
 
 def compute_block_length(duration_s: int, pace_sec_per_km: int) -> int:
@@ -385,7 +396,7 @@ class Planner:
         ids = item.get("ids") or []
         if len(ids) <= 2:
             return []
-        step = max(1, len(ids) // 10)
+        step = max(1, len(ids) // 60)
         rows = self._q(SAMPLE_COORDS, {"ids": ids[::step]})
         return [(float(r["lat"]), float(r["lon"])) for r in rows]
 
@@ -481,15 +492,19 @@ class Planner:
         Prefers straight stretches (crow-flies >= 0.6 * L); falls back to sinuous park paths
         (crow-flies >= 0.2 * L) when fewer than `n` straight stretches exist nearby.
         """
+        stretch_params = {
+            "lat": lat, "lon": lon, "radius": radius, "L": length,
+            "prefer_lit": bool(lit_priority), "prefer_soft": surface == "soft",
+        }
         rows = self._q(
             STRETCH,
-            {"lat": lat, "lon": lon, "radius": radius, "L": length, "min_crow": 0.6},
+            {**stretch_params, "min_crow": 0.6},
             title=f"Uninterrupted {int(length)} m stretches via SHORTEST 1 [:RUN]",
         )
-        if len(rows) < n:
+        if len(rows) < n or surface == "soft":
             curved = self._q(
                 STRETCH,
-                {"lat": lat, "lon": lon, "radius": radius, "L": length, "min_crow": 0.2},
+                {**stretch_params, "min_crow": 0.2},
                 title=f"Curved park {int(length)} m stretches via SHORTEST 1 [:RUN]",
             )
             rows = rows + curved
@@ -571,8 +586,9 @@ class Planner:
             if safe:
                 ordered = safe + [c for c in entries if c not in safe]
 
-        rows = []
-        # Try the top nearby blocks in order so walled parks surrounded by signals still connect cleanly.
+        drop = {"ids", "eles", "seg_lens"}
+        fallback_route = None
+        # Try the top nearby blocks in order so walled parks or avoided corridors still yield clean routes.
         for idx, cand in enumerate(ordered):
             params = {
                 "s": cand["id"],
@@ -593,24 +609,30 @@ class Planner:
                     {**params, "dmin": 0.38 * one_way_m, "dmax": 0.85 * one_way_m, "min_m": 0.5 * one_way_m, "max_m": 1.5 * one_way_m},
                     title=f"Relaxed traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]" if idx == 0 else None,
                 )
-            if rows:
-                break
-        if not rows:
-            return None
-        drop = {"ids", "eles", "seg_lens"}
-        pool = rows if avoided else rows[:1]
-        described = [
-            {
-                **{k: v for k, v in r.items() if k not in drop},
-                "round_trip_m": 2 * r["metres"],
-                "per_km": round(r["interruptions"] * 1000 / r["metres"], 1),
-                **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
-                "ids": r["ids"],
-            }
-            for r in pool
-        ]
-        filtered, _ = self._filter_candidates(described, avoided, avoided_coords)
-        return filtered[0]
+            if not rows:
+                continue
+            pool = rows if avoided else rows[:1]
+            described = [
+                {
+                    **{k: v for k, v in r.items() if k not in drop},
+                    "round_trip_m": 2 * r["metres"],
+                    "per_km": round(r["interruptions"] * 1000 / r["metres"], 1),
+                    **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
+                    "ids": r["ids"],
+                }
+                for r in pool
+            ]
+            if not avoided:
+                return described[0]
+            kept = [
+                it for it in described
+                if not _matches_avoided(it, avoided, avoided_coords, extra_pts=self._sample_item_pts(it) if avoided_coords else None)
+            ]
+            if kept:
+                return kept[0]
+            if fallback_route is None:
+                fallback_route = described[0]
+        return fallback_route
 
     def tracks(self, lat: float, lon: float, radius: int = 2500, n: int = 5) -> list[dict]:
         """Nearby athletics tracks (excluding private access), preferring standard 400 m ovals."""
@@ -691,20 +713,30 @@ class Planner:
             hops = list(loc["graph_hops"])
             plan = {"kind": kind, "from": {"lat": lat, "lon": lon}, "main": None}
             if kind == "hills":
+                min_m, max_m = _hill_bounds(length)
                 found = []
-                if loc.get("park") and not _matches_avoided({"start": {"place": loc["park"]["name"]}}, avoided):
-                    found = self.hills(place=loc["park"]["id"], n=3, geometry=geometry, avoided=avoided)
-                    if found:
-                        evidence.append(
-                            f"{len(found)} climb(s) inside {loc['park']['name']} (IN_PLACE), "
-                            "every hop rising at least 3% (RUN)"
+                for lo, hi in ((min_m, max_m), (150, 400)):
+                    if loc.get("park") and not _matches_avoided({"start": {"place": loc["park"]["name"]}}, avoided):
+                        found = self.hills(
+                            place=loc["park"]["id"], n=3, min_m=lo, max_m=hi,
+                            geometry=geometry, avoided=avoided,
                         )
-                        hops.append({"rel": "IN_PLACE + RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
-                if not found:
-                    found = self.hills(lat, lon, n=3, geometry=geometry, avoided=avoided)
-                    if found:
-                        evidence.append(f"{len(found)} climb(s) within 1.5 km with no crossings (RUN)")
-                        hops.append({"rel": "RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
+                        if found:
+                            evidence.append(
+                                f"{len(found)} climb(s) inside {loc['park']['name']} (IN_PLACE), "
+                                "every hop rising at least 3% (RUN)"
+                            )
+                            hops.append({"rel": "IN_PLACE + RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
+                    if not found:
+                        found = self.hills(
+                            lat, lon, n=3, min_m=lo, max_m=hi,
+                            geometry=geometry, avoided=avoided,
+                        )
+                        if found:
+                            evidence.append(f"{len(found)} climb(s) within 1.5 km with no crossings (RUN)")
+                            hops.append({"rel": "RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
+                    if found or (lo, hi) == (150, 400):
+                        break
                 plan["options"] = found
             elif kind == "long":
                 route = self.long_route(
