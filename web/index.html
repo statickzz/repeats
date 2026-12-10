@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>repeats — Where to run today's workout</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --panel: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --soft: #f1f5f9;
+    --accent: #ea580c;
+    --accent-hover: #c2410c;
+    --accent-soft: #fff7ed;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --blue: #0284c7;
+    --blue-soft: #f0f9ff;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 440px 1fr;
+    height: 100%;
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 18px 20px 24px;
+    gap: 14px;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin: 0;
+  }
+  .tagline {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 2px 0 0;
+  }
+  .mode-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--soft);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .mode-pill.local { background: var(--green-soft); color: var(--green); }
+  .mode-pill.wasm { background: var(--blue-soft); color: var(--blue); }
+
+  .card {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .coach-card {
+    background: linear-gradient(180deg, #fff7ed 0%, #ffffff 100%);
+    border: 1px solid #fed7aa;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0;
+  }
+  .coach-title { color: #9a3412; }
+
+  textarea, input, select {
+    font: inherit;
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--ink);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  textarea:focus, input:focus, select:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 58px; }
+
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .btn {
+    font: inherit;
+    font-weight: 600;
+    padding: 9px 14px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.15s, opacity 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { background: #fff; color: var(--ink); border-color: var(--line); }
+  .btn-secondary:hover:not(:disabled) { background: var(--soft); }
+  .btn-sm { font-size: 12px; padding: 6px 10px; border-radius: 8px; }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .chip {
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid #fed7aa;
+    background: #fff;
+    color: #9a3412;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .chip:hover { background: #ffedd5; border-color: #fb923c; }
+
+  .key-box {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #fed7aa;
+    display: none;
+  }
+  .key-box.open { display: block; }
+  .tiny { font-size: 11.5px; color: var(--muted); }
+
+  .filters-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .full { grid-column: 1 / -1; }
+  label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .toggle-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 4px;
+  }
+  .check-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-pill input { width: auto; margin: 0; }
+
+  .zone-bar {
+    display: none;
+    gap: 6px;
+    align-items: center;
+  }
+  .zone-bar.visible { display: flex; }
+
+  .coach-reply {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    padding: 11px 13px;
+    font-size: 13.5px;
+  }
+  .tool-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 8px;
+  }
+  .tool-pill {
+    font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--soft);
+    color: #334155;
+    padding: 4px 8px;
+    border-radius: 6px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .hops {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .hop-node {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: #fff;
+    border: 1px solid var(--line);
+  }
+  .hop-rel {
+    font: 10.5px/1.2 ui-monospace, monospace;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .metric {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+  }
+  .metric-val {
+    font-size: 17px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+  .metric-lbl { font-size: 11px; color: var(--muted); }
+
+  .elevation-wrap {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px 6px;
+    margin-bottom: 10px;
+  }
+  .elevation-wrap svg { width: 100%; height: 74px; display: block; }
+
+  .options-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .opt-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: #fff;
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .opt-item.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .opt-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  details {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+  }
+  summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  pre {
+    font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre-wrap;
+    margin: 8px 0 2px;
+    color: #334155;
+    background: var(--soft);
+    padding: 8px;
+    border-radius: 6px;
+  }
+
+  .err { color: #b91c1c; font-weight: 500; }
+
+  .map-wrap { position: relative; height: 100%; }
+  #map { height: 100%; width: 100%; }
+  .map-legend {
+    position: absolute;
+    bottom: 18px;
+    right: 16px;
+    z-index: 500;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .leg-line { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto 56vh; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    .map-legend { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div>
+      <div class="brand-row">
+        <div class="brand">
+          <h1>repeats</h1>
+        </div>
+        <span id="mode-pill" class="mode-pill">Connecting…</span>
+      </div>
+      <p class="tagline" id="status-line">Where to run today's workout — powered by Relate by Neo4j.</p>
+    </div>
+
+    <div id="zone-bar" class="zone-bar">
+      <span class="tiny" style="font-weight:600">Browser zone:</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="z-centre">Bordeaux Centre &amp; Quais</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="z-mirail">Parc du Mirail / Lormont</button>
+    </div>
+
+    <div class="card coach-card">
+      <div class="section-head">
+        <h2 class="section-title coach-title">AI Running Coach (Gemini ADK)</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="toggle-key" title="Configure Gemini API key">API Key</button>
+      </div>
+      <textarea id="prompt" placeholder="Ex: Je veux faire un 4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn btn-primary" id="ask-coach">Ask Coach</button>
+      </div>
+      <div class="presets">
+        <button type="button" class="chip" data-preset="4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge">⚡ 4×4 @ 4:15 · Quais (soir)</button>
+        <button type="button" class="chip" data-preset="Séance de côtes au parc du mirail">⛰️ Côtes · Parc du Mirail</button>
+        <button type="button" class="chip" data-preset="Sortie longue de 10 km vers quinconces sans feu rouge">🏃 10 km · Quinconces</button>
+      </div>
+      <div id="key-box" class="key-box">
+        <label for="gemini-key">Gemini API Key (optional — stays in this browser tab)</label>
+        <input id="gemini-key" type="password" placeholder="AIza... (leave empty for local parser fallback)">
+        <p class="tiny" style="margin:6px 0 0">Active provider: <b>Gemini (Google ADK)</b> · Anthropic &amp; OpenAI: <i>planned</i>.</p>
+      </div>
+    </div>
+
+    <details id="manual-box">
+      <summary>Manual search &amp; workout filters</summary>
+      <div class="filters-grid" style="margin-top:10px">
+        <div class="full">
+          <label for="where">Place name (typos OK) or click on the map</label>
+          <input id="where" value="quinconces" autocomplete="off">
+        </div>
+        <div>
+          <label for="kind">Workout</label>
+          <select id="kind">
+            <option value="intervals">Intervals (flat, no stops)</option>
+            <option value="hills">Hill repeats (150–400 m)</option>
+            <option value="long">Long run (0 traffic lights)</option>
+          </select>
+        </div>
+        <div>
+          <label for="length">Target length (m)</label>
+          <input id="length" type="number" min="200" max="12000" step="50" value="900">
+        </div>
+        <div>
+          <label for="surface">Surface</label>
+          <select id="surface">
+            <option value="any">Any surface</option>
+            <option value="paved">Paved / asphalt</option>
+            <option value="soft">Soft / park trail</option>
+          </select>
+        </div>
+        <div style="display:flex;align-items:flex-end">
+          <label class="check-pill" style="width:100%;margin:0">
+            <input id="lit" type="checkbox"> Night / lit priority
+          </label>
+        </div>
+        <div class="full">
+          <button type="button" class="btn btn-secondary" id="go" style="width:100%">Search graph directly</button>
+        </div>
+      </div>
+    </details>
+
+    <div id="out"></div>
+  </aside>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+    <div class="map-legend">
+      <span class="leg-item"><span class="leg-line" style="background:#ea580c"></span>Workout block</span>
+      <span class="leg-item"><span class="leg-line" style="background:#0284c7;border-top:2px dashed #0284c7;height:0"></span>Approach</span>
+      <span class="leg-item"><span class="leg-line" style="background:#94a3b8;height:2px"></span>Uninterrupted [:RUN]</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const colors = ['#ea580c', '#2563eb', '#059669', '#7c3aed'];
+
+const map = L.map('map', { preferCanvas: true }).setView([44.844, -0.574], 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 19,
+}).addTo(map);
+
+const networkLayer = L.layerGroup().addTo(map);
+const resultsLayer = L.layerGroup().addTo(map);
+let clickPoint = null, clickMarker = null;
+let appMode = 'booting';
+let worker = null;
+let currentPlan = null;
+let selectedIdx = 0;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function fmtBold(text) {
+  return esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+}
+
+function buildGpx(line, name) {
+  const pts = line.map(([la, lo]) => `<trkpt lat="${la.toFixed(6)}" lon="${lo.toFixed(6)}"/>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="repeats" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(name)}</name><trkseg>${pts}</trkseg></trk></gpx>`;
+}
+
+function downloadGpx(line, name) {
+  const blob = new Blob([buildGpx(line, name)], { type: 'application/gpx+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'repeats-workout.gpx';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderElevationSvg(profile) {
+  if (!profile || profile.length < 2) return '';
+  const w = 360, h = 72, pad = 6;
+  const maxD = Math.max(1, profile[profile.length - 1][0]);
+  const eles = profile.map((p) => p[1]);
+  const minE = Math.min(...eles);
+  const maxE = Math.max(...eles);
+  const span = Math.max(2, maxE - minE);
+  const pts = profile.map(([d, e]) => {
+    const x = pad + (d / maxD) * (w - 2 * pad);
+    const y = h - pad - ((e - minE) / span) * (h - 2 * pad);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const area = `${pad},${h - pad} ${pts.join(' ')} ${(w - pad).toFixed(1)},${h - pad}`;
+  return `<div class="elevation-wrap">
+    <div class="section-head" style="margin-bottom:2px">
+      <span class="section-title">Elevation profile</span>
+      <span class="tiny">${minE.toFixed(1)} m → ${maxE.toFixed(1)} m</span>
+    </div>
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <polygon points="${area}" fill="rgba(234,88,12,0.14)"></polygon>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round"></polyline>
+    </svg>
+  </div>`;
+}
+
+function drawPlanOnMap(plan, idx = 0) {
+  resultsLayer.clearLayers();
+  const options = plan.options || [];
+  const main = options[idx] || plan.main;
+  const bounds = [];
+
+  if (plan.approach && plan.approach.line && plan.approach.line.length > 1) {
+    const appLine = L.polyline(plan.approach.line, { color: '#0284c7', weight: 3.5, dashArray: '6 8', opacity: 0.9 }).addTo(resultsLayer);
+    appLine.bindPopup(`Approach: ${Math.round(plan.approach.metres)} m (${plan.approach.interruptions} interruptions)`);
+    bounds.push(appLine);
+  }
+
+  options.forEach((opt, i) => {
+    if (!opt.line || !opt.line.length) return;
+    const isSel = i === idx;
+    const poly = L.polyline(opt.line, {
+      color: colors[i % colors.length],
+      weight: isSel ? 6 : 3.5,
+      opacity: isSel ? 0.95 : 0.45,
+    }).addTo(resultsLayer);
+    if (isSel) {
+      L.circleMarker(opt.line[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#059669', fillOpacity: 1 })
+        .bindPopup('Workout start').addTo(resultsLayer);
+      L.circleMarker(opt.line[opt.line.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#dc2626', fillOpacity: 1 })
+        .bindPopup('Workout end').addTo(resultsLayer);
+      bounds.push(poly);
+    }
+  });
+
+  const am = plan.amenities || {};
+  if (am.water && am.water.lat) {
+    L.circleMarker([am.water.lat, am.water.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 })
+      .bindPopup(`Drinking water (${Math.round(am.water.m)} m)`).addTo(resultsLayer);
+  }
+  if (am.tram && am.tram.lat) {
+    L.circleMarker([am.tram.lat, am.tram.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#7c3aed', fillOpacity: 1 })
+      .bindPopup(`Tram ${esc(am.tram.name)} (${Math.round(am.tram.m)} m)`).addTo(resultsLayer);
+  }
+
+  if (bounds.length) {
+    map.fitBounds(L.featureGroup(bounds).getBounds().pad(0.35));
+  } else if (main && main.line && main.line.length) {
+    map.fitBounds(L.polyline(main.line).getBounds().pad(0.35));
+  }
+}
+
+function renderResult({ coachAnswer, toolCalls, modeLabel, plan, error }) {
+  if (error) {
+    $('out').innerHTML = `<div class="card"><p class="err">${esc(error)}</p></div>`;
+    return;
+  }
+  currentPlan = plan;
+  selectedIdx = 0;
+  const options = plan.options || [];
+  const main = options[0] || plan.main;
+
+  let html = '';
+
+  if (coachAnswer) {
+    const pills = (toolCalls || []).map((t) => `<span class="tool-pill">${esc(t.name)}(${esc(JSON.stringify(t.args))})</span>`).join('');
+    html += `<div class="coach-reply">
+      <div class="section-head" style="margin-bottom:4px">
+        <span class="section-title coach-title">Coach response</span>
+        <span class="tiny">${esc(modeLabel || '')}</span>
+      </div>
+      <div>${fmtBold(coachAnswer)}</div>
+      ${pills ? `<div class="tool-pills">${pills}</div>` : ''}
+    </div>`;
+  }
+
+  if (plan.graph_hops && plan.graph_hops.length) {
+    const chain = plan.graph_hops.map((h) =>
+      `${h.rel ? `<span class="hop-rel">-[:${esc(h.rel)}]-></span>` : ''}<span class="hop-node">${esc(h.node)}</span>`
+    ).join('');
+    html += `<div class="card">
+      <div class="section-head"><span class="section-title">Context, Connected</span></div>
+      <div class="hops">${chain}</div>
+    </div>`;
+  }
+
+  if (main) {
+    const am = plan.amenities || {};
+    const m1 = plan.kind === 'long'
+      ? { v: `${(main.round_trip_m / 1000).toFixed(1)} km`, l: 'Round trip' }
+      : { v: `${Math.round(main.metres)} m`, l: 'Uninterrupted' };
+    const m2 = plan.kind === 'hills'
+      ? { v: `+${main.gain} m`, l: `${main.grade}% avg grade` }
+      : plan.kind === 'long'
+        ? { v: `${main.traffic_lights ?? 0}`, l: 'Traffic lights' }
+        : { v: `${main.ele_range} m`, l: 'Elevation range' };
+    const m3 = plan.kind === 'intervals'
+      ? { v: `${Math.round(100 * (main.carfree || 0))}%`, l: 'Car-free' }
+      : plan.kind === 'long'
+        ? { v: `${main.interruptions}`, l: 'Crossings' }
+        : { v: `${am.water_m != null ? Math.round(am.water_m) + ' m' : '—'}`, l: 'Water fountain' };
+
+    const optHtml = options.length > 1 ? `<div class="options-list" style="margin-top:8px">${options.map((o, i) => {
+      const desc = plan.kind === 'hills'
+        ? `<b>${Math.round(o.metres)} m</b> · +${o.gain} m (${o.grade}%)`
+        : `<b>${Math.round(o.metres)} m</b> · Δ${o.ele_range} m · ${Math.round(100 * (o.carfree || 0))}% car-free`;
+      return `<div class="opt-item ${i === 0 ? 'active' : ''}" data-idx="${i}">
+        <span style="display:flex;align-items:center;gap:8px"><span class="opt-dot" style="background:${colors[i % colors.length]}"></span>${desc}</span>
+        <span class="tiny">${o.from_m != null ? Math.round(o.from_m) + ' m' : ''}</span>
+      </div>`;
+    }).join('')}</div>` : '';
+
+    const extras = [];
+    if (plan.approach) extras.push(`Approach: ${Math.round(plan.approach.metres)} m (${plan.approach.interruptions} stops)`);
+    if (am.water_m != null) extras.push(`Water: ${Math.round(am.water_m)} m`);
+    if (am.tram) extras.push(`Tram ${am.tram.name}: ${Math.round(am.tram.m)} m`);
+
+    html += `<div class="card">
+      <div class="section-head">
+        <span class="section-title">Selected workout segment</span>
+        ${main.line && main.line.length ? '<button type="button" class="btn btn-primary btn-sm" id="dl-gpx">Download .gpx</button>' : ''}
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="metric-val">${m1.v}</div><div class="metric-lbl">${m1.l}</div></div>
+        <div class="metric"><div class="metric-val">${m2.v}</div><div class="metric-lbl">${m2.l}</div></div>
+        <div class="metric"><div class="metric-val">${m3.v}</div><div class="metric-lbl">${m3.l}</div></div>
+      </div>
+      ${renderElevationSvg(main.profile)}
+      ${extras.length ? `<div class="tiny" style="margin-bottom:6px">${esc(extras.join(' · '))}</div>` : ''}
+      ${main.along && main.along.length ? `<div class="tiny">Along: ${esc(main.along.join(', '))}</div>` : ''}
+      ${optHtml}
+    </div>`;
+  } else {
+    html += `<div class="card"><p class="tiny" style="margin:0">No matching uninterrupted segment found here. Try another area or click the map.</p></div>`;
+  }
+
+  if (plan.trace && plan.trace.length) {
+    const totalMs = plan.trace.reduce((s, t) => s + (t.ms || 0), 0);
+    const items = plan.trace.map((s) =>
+      `<details><summary>${esc(s.title)} — ${Number(s.ms).toFixed(1)} ms</summary><pre>${esc(s.cypher)}</pre></details>`
+    ).join('');
+    html += `<div>
+      <div class="section-head"><span class="section-title">Live Cypher (${totalMs.toFixed(1)} ms total)</span></div>
+      ${items}
+    </div>`;
+  }
+
+  $('out').innerHTML = html;
+  drawPlanOnMap(plan, 0);
+
+  const dl = $('dl-gpx');
+  if (dl && main && main.line) {
+    dl.onclick = () => downloadGpx((currentPlan.options[selectedIdx] || currentPlan.main).line, `repeats-${plan.kind}`);
+  }
+  document.querySelectorAll('.opt-item').forEach((el) => {
+    el.onclick = () => {
+      selectedIdx = Number(el.dataset.idx);
+      document.querySelectorAll('.opt-item').forEach((n) => n.classList.toggle('active', n === el));
+      drawPlanOnMap(currentPlan, selectedIdx);
+    };
+  });
+}
+
+function parseBrowserPrompt(text) {
+  const low = text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let kind = 'intervals';
+  if (/\b(cote|cotes|hill|hills|montee|climb)\b/.test(low)) kind = 'hills';
+  else if (/\b(sortie longue|long run|endurance|10 km|10km)\b/.test(low)) kind = 'long';
+  let length = kind === 'long' ? 3000 : 900;
+  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:min|mn)/);
+  const pace = low.match(/(\d)[:'m](\d{2})/);
+  if (dur && pace && kind === 'intervals') {
+    const d = Number(dur[1]) * 60, p = Number(pace[1]) * 60 + Number(pace[2]);
+    if (p >= 150 && p <= 600) length = Math.max(200, Math.min(3000, Math.round(d * 1000 / p)));
+  }
+  const lit = /\b(soir|nuit|eclaire|night|lit)\b/.test(low);
+  const surface = /\b(souple|terre|trail|soft)\b/.test(low) ? 'soft' : 'any';
+  const needMirail = /\b(mirail|lormont|cenon|mairie)\b/.test(low);
+  const where = needMirail ? 'parc du mirail' : (/\b(chartrons|quais|quai)\b/.test(low) ? 'chartrons' : 'quinconces');
+  return { kind, length, lit_priority: lit, surface, where, zone: needMirail ? 'mirail' : 'centre' };
+}
+
+async function runCoach(promptText) {
+  const prompt = (promptText ?? $('prompt').value).trim();
+  if (!prompt) return;
+  $('prompt').value = prompt;
+  $('ask-coach').disabled = true;
+  $('ask-coach').textContent = 'Searching graph…';
+  try {
+    if (appMode === 'local') {
+      const apiKey = $('gemini-key').value.trim();
+      const res = await fetch('/api/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, api_key: apiKey || undefined }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Coach request failed');
+      renderResult({
+        coachAnswer: data.answer,
+        toolCalls: data.tool_calls,
+        modeLabel: data.mode === 'gemini-adk' ? `Gemini ADK (${data.model})` : 'Local parser (no API key)',
+        plan: data.plan,
+      });
+    } else if (worker) {
+      const parsed = parseBrowserPrompt(prompt);
+      if (parsed.zone !== worker._zone) {
+        await switchBrowserZone(parsed.zone);
+      }
+      worker._pendingCoach = parsed;
+      worker.postMessage(parsed);
+    }
+  } catch (err) {
+    renderResult({ error: String(err.message || err) });
+  } finally {
+    $('ask-coach').disabled = false;
+    $('ask-coach').textContent = 'Ask Coach';
+  }
+}
+
+async function runDirectSearch() {
+  const kind = $('kind').value;
+  const length = Number($('length').value) || (kind === 'long' ? 5000 : 900);
+  const lit = $('lit').checked;
+  const surface = $('surface').value;
+  const where = clickPoint ? `${clickPoint.lat.toFixed(5)},${clickPoint.lng.toFixed(5)}` : $('where').value.trim();
+  if (!where) return;
+
+  $('go').disabled = true;
+  try {
+    if (appMode === 'local') {
+      const qs = new URLSearchParams({ where, kind, length: String(length), lit: String(lit), surface });
+      const res = await fetch(`/api/session?${qs}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Search failed');
+      renderResult({ plan: data });
+    } else if (worker) {
+      worker._pendingCoach = null;
+      worker.postMessage({
+        kind, length, lit_priority: lit, surface,
+        where: clickPoint ? '' : where,
+        lat: clickPoint ? clickPoint.lat : null,
+        lon: clickPoint ? clickPoint.lng : null,
+      });
+    }
+  } catch (err) {
+    renderResult({ error: String(err.message || err) });
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+let zoneResolver = null;
+function switchBrowserZone(zone) {
+  return new Promise((resolve) => {
+    zoneResolver = resolve;
+    $('mode-pill').textContent = `Loading ${zone}…`;
+    worker.postMessage({ cmd: 'load_zone', zone });
+  });
+}
+
+function startWasmMode() {
+  appMode = 'wasm';
+  $('zone-bar').classList.add('visible');
+  $('mode-pill').className = 'mode-pill wasm';
+  $('mode-pill').textContent = 'Loading Relate…';
+  worker = new Worker('./worker.js', { type: 'module' });
+  worker._zone = 'centre';
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'fatal') {
+      $('mode-pill').textContent = 'Error';
+      renderResult({ error: `Relate failed to start: ${data.error}` });
+      return;
+    }
+    if (data.type === 'ready') {
+      worker._zone = data.zone;
+      $('mode-pill').textContent = `Browser · ${data.junctions.toLocaleString()} nodes`;
+      $('status-line').textContent = `Relate running in your browser (${data.ms} ms, zero server).`;
+      $('z-centre').style.borderColor = data.zone === 'centre' ? 'var(--accent)' : 'var(--line)';
+      $('z-mirail').style.borderColor = data.zone === 'mirail' ? 'var(--accent)' : 'var(--line)';
+      networkLayer.clearLayers();
+      L.layerGroup(data.network.map((s) => L.polyline([[s[0], s[1]], [s[2], s[3]]], { color: '#94a3b8', weight: 1.4, opacity: 0.55 }))).addTo(networkLayer);
+      map.setView(data.center, 14);
+      if (zoneResolver) { const r = zoneResolver; zoneResolver = null; r(); }
+      else {
+        const p = new URLSearchParams(location.search);
+        if (p.get('q')) runCoach(p.get('q'));
+      }
+      return;
+    }
+    if (data.error) {
+      renderResult({ error: data.error });
+      return;
+    }
+    const pc = worker._pendingCoach;
+    worker._pendingCoach = null;
+    renderResult({
+      coachAnswer: pc ? `Parcours trouvé dans le navigateur via Relate (${pc.kind}, cible ${pc.length} m).` : null,
+      toolCalls: pc ? [{ name: 'plan_session', args: { where: pc.where, kind: pc.kind, length_m: pc.length } }] : null,
+      modeLabel: pc ? 'Browser Relate (zero server)' : null,
+      plan: data.plan,
+    });
+  };
+}
+
+async function boot() {
+  const savedKey = sessionStorage.getItem('repeats_gemini_key');
+  if (savedKey) $('gemini-key').value = savedKey;
+  $('gemini-key').addEventListener('input', () => sessionStorage.setItem('repeats_gemini_key', $('gemini-key').value));
+  $('toggle-key').onclick = () => $('key-box').classList.toggle('open');
+  $('ask-coach').onclick = () => runCoach();
+  $('go').onclick = runDirectSearch;
+  $('z-centre').onclick = () => switchBrowserZone('centre');
+  $('z-mirail').onclick = () => switchBrowserZone('mirail');
+  $('prompt').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runCoach(); }
+  });
+  document.querySelectorAll('.chip').forEach((c) => {
+    c.onclick = () => runCoach(c.dataset.preset);
+  });
+  $('where').oninput = () => { clickPoint = null; if (clickMarker) { clickMarker.remove(); clickMarker = null; } };
+  map.on('click', (e) => {
+    clickPoint = e.latlng;
+    if (clickMarker) clickMarker.remove();
+    clickMarker = L.marker(clickPoint).addTo(map);
+    $('where').value = `${clickPoint.lat.toFixed(5)}, ${clickPoint.lng.toFixed(5)}`;
+    runDirectSearch();
+  });
+
+  try {
+    const res = await fetch('/api/health');
+    if (res.ok) {
+      const info = await res.json();
+      appMode = 'local';
+      $('mode-pill').className = 'mode-pill local';
+      $('mode-pill').textContent = `Local · ${info.junctions.toLocaleString()} nodes`;
+      $('status-line').textContent = `Full Bordeaux metro (${info.store}) · ${info.has_gemini_key ? 'Gemini ADK ready' : 'Local parser ready (add Gemini key anytime)'}.`;
+      const p = new URLSearchParams(location.search);
+      if (p.get('q')) runCoach(p.get('q'));
+      return;
+    }
+  } catch (_) {}
+  startWasmMode();
+}
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+"""Command line: repeats place|stretch|hills|long|session|coach|ui|serve.
+
+Examples
+  repeats session "parc du mirail" --kind hills
+  repeats stretch "quinconces" --length 900 --gpx stretch.gpx
+  repeats coach "4x4 min a 4:15/km ce soir vers les quais de Bordeaux"
+  repeats ui --port 8766
+  repeats serve
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+
+from .agent import ask_coach
+from .mcp_server import main as serve, slim
+from .planner import Planner, to_gpx
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="repeats", description="Where to run today's session, from a running graph.")
+    ap.add_argument("--store", default="data/bordeaux.rl", help="path to the Relate store (.rl)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("serve", help="MCP server on stdio")
+
+    p_ui = sub.add_parser("ui", help="launch the local web app with the full graph and AI coach")
+    p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--port", type=int, default=8766)
+
+    p_coach = sub.add_parser("coach", help="ask the AI coach in natural language")
+    p_coach.add_argument("prompt", help="workout request in French or English")
+    p_coach.add_argument("--model", default="gemini-2.5-flash")
+    p_coach.add_argument("--gpx", help="write the chosen segment as a GPX file")
+
+    p = sub.add_parser("place", help="resolve a place or street name")
+    p.add_argument("query")
+    for name, text in (
+        ("stretch", "uninterrupted stretch for intervals"),
+        ("hills", "climbs for hill repeats"),
+        ("long", "long run without traffic lights"),
+        ("session", "a whole session"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("where", help="place name or 'lat,lon'")
+        p.add_argument("--length", type=int, default=900 if name != "long" else 5000, help="metres")
+        p.add_argument("--lit", action="store_true", help="prioritize lit segments")
+        p.add_argument("--surface", choices=["any", "paved", "soft"], default="any")
+        p.add_argument("--gpx", help="write the main part as a GPX file")
+        if name == "session":
+            p.add_argument("--kind", choices=["intervals", "hills", "long"], default="intervals")
+    a = ap.parse_args(argv)
+    if a.cmd == "serve":
+        return serve([a.store])
+    if a.cmd == "ui":
+        from .server import run_server
+
+        return run_server(a.store, host=a.host, port=a.port)
+    if a.cmd == "coach":
+        res = asyncio.run(ask_coach(a.store, a.prompt, model=a.model))
+        main_part = (res.get("plan") or {}).get("main")
+        if a.gpx and main_part and main_part.get("line"):
+            with open(a.gpx, "w", encoding="utf-8") as f:
+                f.write(to_gpx(main_part["line"], f"coach {a.prompt[:40]}"))
+            print(f"GPX written to {a.gpx}", file=sys.stderr)
+        print(json.dumps(slim(res), ensure_ascii=False, indent=2))
+        return
+
+    pl = Planner(a.store)
+    try:
+        if a.cmd == "place":
+            out = main_part = pl.find_place(a.query)
+            a.gpx = None
+        elif a.cmd == "session":
+            out = pl.session(
+                a.where, kind=a.kind, length=a.length, geometry=bool(a.gpx),
+                lit_priority=a.lit, surface=a.surface,
+            )
+            main_part = out.get("main")
+        else:
+            loc = pl.locate(a.where)
+            if a.cmd == "stretch":
+                found = pl.stretches(
+                    loc["lat"], loc["lon"], length=a.length, geometry=bool(a.gpx),
+                    lit_priority=a.lit, surface=a.surface,
+                )
+            elif a.cmd == "hills":
+                found = (pl.hills(place=loc["park"]["id"], geometry=bool(a.gpx)) if loc.get("park") else []) \
+                    or pl.hills(loc["lat"], loc["lon"], geometry=bool(a.gpx))
+            else:
+                r = pl.long_route(loc["lat"], loc["lon"], one_way_m=a.length, geometry=bool(a.gpx))
+                found = [r] if r else []
+            out = {"resolved": loc["evidence"], "results": found}
+            main_part = found[0] if found else None
+        if a.gpx and main_part and main_part.get("line"):
+            with open(a.gpx, "w", encoding="utf-8") as f:
+                f.write(to_gpx(main_part["line"], f"{a.cmd} {a.where}"))
+            print(f"GPX written to {a.gpx}", file=sys.stderr)
+        print(json.dumps(slim(out), ensure_ascii=False, indent=2))
+    finally:
+        pl.close()
+
+
+if __name__ == "__main__":
+    main()

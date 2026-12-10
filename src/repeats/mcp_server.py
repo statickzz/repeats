@@ -1,0 +1,225 @@
+"""MCP server (stdio) with purpose-built tools over the running graph.
+
+Relate's own `relate serve --mcp` hands an agent raw Cypher: in our tests it returned
+100,000 rows uncapped and had no time bound. These tools wrap vetted statements instead,
+and every answer is a few kilobytes at most.
+
+Run: python -m repeats.mcp_server <store.rl>
+"""
+from __future__ import annotations
+
+import json
+import sys
+
+from .planner import Planner, compute_block_length, to_gpx
+
+WHERE = {"type": "string", "description": "A place or street name (typos tolerated), or 'lat,lon'."}
+SURFACE = {"type": "string", "enum": ["any", "paved", "soft"], "default": "any"}
+TOOLS = [
+    {
+        "name": "find_place",
+        "description": "Resolve a place or street name to named places in the graph, each with the parks next to it. "
+                       "Use it when the user names a spot loosely.",
+        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    },
+    {
+        "name": "find_interval_stretch",
+        "description": "Find uninterrupted stretches (no road crossing, no traffic light) of a given length for interval "
+                       "training, flattest and most car-free first. Optionally prioritize lighting or surface.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": WHERE,
+                "length_m": {"type": "integer", "minimum": 200, "maximum": 3000, "default": 900},
+                "duration_s": {"type": "integer", "minimum": 30, "maximum": 1200,
+                               "description": "Optional effort block duration in seconds (paired with pace_sec_per_km)."},
+                "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600,
+                                    "description": "Optional target pace in seconds per km (e.g. 255 for 4:15/km)."},
+                "lit_priority": {"type": "boolean", "default": False},
+                "surface": SURFACE,
+            },
+            "required": ["where"],
+        },
+    },
+    {
+        "name": "find_hills",
+        "description": "Find uninterrupted climbs of 150 to 400 m for hill repeats, biggest elevation gain first. "
+                       "If the place is or neighbours a park, climbs inside that park come first.",
+        "inputSchema": {"type": "object", "properties": {"where": WHERE}, "required": ["where"]},
+    },
+    {
+        "name": "plan_long_run",
+        "description": "Plan a one-way route of a given length that never meets a traffic light; the run is out and back.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": WHERE,
+                "one_way_km": {"type": "number", "minimum": 2, "maximum": 12, "default": 5},
+            },
+            "required": ["where"],
+        },
+    },
+    {
+        "name": "plan_session",
+        "description": "Plan a whole session: resolves the place, picks the main part (intervals, hills or long), then adds "
+                       "the approach, the nearest drinking water and tram stop. Returns the chain of relationships used.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": WHERE,
+                "kind": {"type": "string", "enum": ["intervals", "hills", "long"]},
+                "length_m": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 900},
+                "duration_s": {"type": "integer", "minimum": 30, "maximum": 1200},
+                "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600},
+                "lit_priority": {"type": "boolean", "default": False},
+                "surface": SURFACE,
+            },
+            "required": ["where", "kind"],
+        },
+    },
+    {
+        "name": "export_gpx",
+        "description": "Export the recommended workout segment as a GPX file ready for a GPS watch (Garmin, Coros, Strava). "
+                       "Writes to output_path if given, otherwise returns point count and GPX XML.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": WHERE,
+                "kind": {"type": "string", "enum": ["intervals", "hills", "long"], "default": "intervals"},
+                "length_m": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 900},
+                "lit_priority": {"type": "boolean", "default": False},
+                "surface": SURFACE,
+                "output_path": {"type": "string", "description": "Optional local file path where to write the .gpx file."},
+            },
+            "required": ["where"],
+        },
+    },
+]
+
+
+def slim(item):
+    """Drop internal ids and geometry so an answer stays small."""
+    if isinstance(item, dict):
+        return {k: slim(v) for k, v in item.items() if k not in ("ids", "line", "profile")}
+    if isinstance(item, list):
+        return [slim(v) for v in item]
+    return item
+
+
+def _resolve_length(args: dict, default: int = 900) -> int:
+    if args.get("duration_s") and args.get("pace_sec_per_km"):
+        return compute_block_length(int(args["duration_s"]), int(args["pace_sec_per_km"]))
+    return int(args.get("length_m", default))
+
+
+def run_tool(planner: Planner, name: str, args: dict):
+    if name == "find_place":
+        return planner.find_place(args["query"])
+    if name == "find_interval_stretch":
+        loc = planner.locate(args["where"])
+        length = _resolve_length(args, 900)
+        return {
+            "resolved": loc["evidence"],
+            "target_length_m": length,
+            "stretches": planner.stretches(
+                loc["lat"], loc["lon"], length=length,
+                lit_priority=bool(args.get("lit_priority", False)),
+                surface=str(args.get("surface", "any")),
+            ),
+        }
+    if name == "find_hills":
+        loc = planner.locate(args["where"])
+        found = planner.hills(place=loc["park"]["id"]) if loc.get("park") else []
+        scope = f"dans {loc['park']['name']}" if found else "à moins de 1,5 km"
+        return {
+            "resolved": loc["evidence"],
+            "scope": scope,
+            "hills": found or planner.hills(loc["lat"], loc["lon"]),
+        }
+    if name == "plan_long_run":
+        loc = planner.locate(args["where"])
+        return {
+            "resolved": loc["evidence"],
+            "route": planner.long_route(loc["lat"], loc["lon"], one_way_m=1000 * float(args.get("one_way_km", 5))),
+        }
+    if name == "plan_session":
+        length = _resolve_length(args, 900)
+        return planner.session(
+            args["where"],
+            kind=args["kind"],
+            length=length,
+            lit_priority=bool(args.get("lit_priority", False)),
+            surface=str(args.get("surface", "any")),
+        )
+    if name == "export_gpx":
+        kind = args.get("kind", "intervals")
+        length = _resolve_length(args, 5000 if kind == "long" else 900)
+        plan = planner.session(
+            args["where"],
+            kind=kind,
+            length=length,
+            geometry=True,
+            lit_priority=bool(args.get("lit_priority", False)),
+            surface=str(args.get("surface", "any")),
+        )
+        main = plan.get("main")
+        if not main or not main.get("line"):
+            raise LookupError(f"no runnable {kind} segment found near {args['where']!r}")
+        gpx = to_gpx(main["line"], f"repeats {kind} {args['where']}")
+        out = {
+            "kind": kind,
+            "metres": main["metres"],
+            "points": len(main["line"]),
+            "evidence": plan["evidence"],
+        }
+        if args.get("output_path"):
+            with open(args["output_path"], "w", encoding="utf-8") as f:
+                f.write(gpx)
+            out["written_to"] = args["output_path"]
+        else:
+            out["gpx"] = gpx
+        return out
+    raise KeyError(name)
+
+
+def main(argv=None):
+    argv = argv or sys.argv[1:]
+    planner = Planner(argv[0])
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
+        msg = json.loads(raw)
+        mid, method = msg.get("id"), msg.get("method")
+        if mid is None:
+            continue
+        if method == "initialize":
+            result = {
+                "protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-06-18"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "repeats", "version": "0.2.0"},
+            }
+        elif method == "ping":
+            result = {}
+        elif method == "tools/list":
+            result = {"tools": TOOLS}
+        elif method == "tools/call":
+            params = msg.get("params", {})
+            try:
+                out = slim(run_tool(planner, params.get("name"), params.get("arguments") or {}))
+                result = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
+            except Exception as e:
+                result = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}]}
+        else:
+            sys.stdout.write(
+                json.dumps({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}}) + "\n"
+            )
+            sys.stdout.flush()
+            continue
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    planner.close()
+
+
+if __name__ == "__main__":
+    main()
