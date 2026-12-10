@@ -335,15 +335,9 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         })
         return slim({k: v for k, v in full.items() if k != "trace"})
 
-    # Vertex AI Express Mode keys start with "AQ." and require GOOGLE_GENAI_USE_VERTEXAI=TRUE.
-    prev_env = {k: os.environ.get(k) for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")}
-    if api_key.startswith("AQ."):
-        os.environ["GOOGLE_API_KEY"] = api_key
-        os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "TRUE"
-        os.environ.pop("GEMINI_API_KEY", None)
-    else:
-        os.environ["GEMINI_API_KEY"] = api_key
-        os.environ.pop("GOOGLE_GENAI_USE_VERTEXAI", None)
+    prev_env = {k: os.environ.get(k) for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
+    os.environ["GOOGLE_API_KEY"] = api_key
+    os.environ.pop("GEMINI_API_KEY", None)
     try:
         agent = LlmAgent(
             name="repeats_coach",
