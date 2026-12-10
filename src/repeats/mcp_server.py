@@ -100,7 +100,7 @@ TOOLS = [
 def slim(item):
     """Drop internal ids and geometry so an answer stays small."""
     if isinstance(item, dict):
-        return {k: slim(v) for k, v in item.items() if k not in ("ids", "line", "profile")}
+        return {k: slim(v) for k, v in item.items() if k not in ("ids", "line", "full_line", "profile", "signal_points")}
     if isinstance(item, list):
         return [slim(v) for v in item]
     return item

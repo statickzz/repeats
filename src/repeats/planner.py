@@ -147,6 +147,24 @@ OPTIONAL MATCH (j)-[:IN_PLACE]->(p:Place)
 RETURN j.id AS id, j.loc.latitude AS lat, j.loc.longitude AS lon, round(j.ele, 1) AS ele,
        collect(p.name)[0] AS place"""
 
+CLASSIC_ROUTE = """
+MATCH p = SHORTEST 1 (a:Junction {id: $a})-[:SEG]-+(b:Junction {id: $b})
+WITH p, nodes(p) AS ns, relationships(p) AS rs
+RETURN round(reduce(m = 0.0, r IN rs | m + r.len)) AS metres,
+       size([n IN ns WHERE n.stop]) AS interruptions,
+       size([n IN ns WHERE n.signal]) AS traffic_lights,
+       [n IN ns WHERE n.signal | [n.loc.latitude, n.loc.longitude]] AS signal_points,
+       [n IN ns | n.id] AS ids"""
+
+NEARBY_SIGNALS = """
+UNWIND $ids AS id MATCH (j:Junction {id: id})
+WITH collect(j) AS js
+UNWIND js AS j
+MATCH (s:Junction)
+WHERE s.signal AND point.distance(s.loc, j.loc) < 250
+RETURN DISTINCT s.id AS id, round(s.loc.latitude, 6) AS lat, round(s.loc.longitude, 6) AS lon
+LIMIT 20"""
+
 
 def _fulltext(text: str) -> str:
     """Turn free text into a safe full-text query: drop operators and generic words, allow one typo."""
@@ -372,8 +390,41 @@ class Planner:
             "tram": r.get("tram"),
         }
 
+    def compare_classic(self, ids: list[int], kind: str, geometry: bool = False) -> dict:
+        """Compare against a classic shortest path (for long runs) or list nearby avoided traffic lights."""
+        if kind == "long" and len(ids) >= 2:
+            rows = self._q(
+                CLASSIC_ROUTE,
+                {"a": ids[0], "b": ids[-1]},
+                title="Classic GPS shortest path baseline via SHORTEST 1 [:SEG]",
+            )
+            if rows:
+                r = rows[0]
+                out = {
+                    "type": "classic_route",
+                    "metres": r["metres"],
+                    "interruptions": r["interruptions"],
+                    "traffic_lights": r["traffic_lights"],
+                    "signal_points": r["signal_points"],
+                }
+                if geometry and len(r["ids"]) >= 2:
+                    out["line"] = self.describe(r["ids"], geometry=True).get("line", [])
+                return out
+        sample = ids[:: max(1, len(ids) // 12)]
+        sigs = self._q(
+            NEARBY_SIGNALS,
+            {"ids": sample},
+            title="Traffic lights within 250 m avoided by [:RUN]",
+        )
+        return {
+            "type": "avoided_signals",
+            "traffic_lights": len(sigs),
+            "signal_points": [[s["lat"], s["lon"]] for s in sigs],
+        }
+
     def session(self, where, kind="intervals", length=900, geometry=False,
-                lit_priority: bool = False, surface: str = "any", include_trace: bool = False) -> dict:
+                lit_priority: bool = False, surface: str = "any", include_trace: bool = False,
+                reps: int | None = None) -> dict:
         """Plan one session from a place name or a coordinate, and say which relationships led there."""
         self._trace = [] if include_trace else None
         try:
@@ -443,6 +494,8 @@ class Planner:
                 if a.get("tram"):
                     evidence.append(f"arrêt de tram {a['tram']['name']} à {int(a['tram']['m'])} m")
                     hops.append({"rel": f"AT ({int(a['tram']['m'])} m)", "node": f"Tram {a['tram']['name']}", "label": "amenity"})
+                plan["comparison"] = self.compare_classic(main["ids"], kind, geometry=geometry)
+                plan["workout"] = _build_workout_summary(kind, main, plan["approach"], reps=reps, geometry=geometry)
             plan["evidence"] = evidence
             plan["graph_hops"] = hops
             if include_trace:
@@ -450,6 +503,57 @@ class Planner:
             return plan
         finally:
             self._trace = None
+
+
+def _build_workout_summary(kind: str, main: dict, approach: dict | None,
+                           reps: int | None = None, geometry: bool = False) -> dict:
+    app_m = int(approach["metres"]) if approach else 0
+    main_m = int(main["metres"])
+    app_line = (approach or {}).get("line") or []
+    main_line = main.get("line") or []
+
+    if kind == "long":
+        summary = {
+            "warmup_m": app_m,
+            "outbound_m": main_m,
+            "return_m": main_m,
+            "cooldown_m": app_m,
+            "total_m": 2 * (app_m + main_m),
+            "label": f"{round(2 * main_m / 1000, 1)} km A/R sans feu rouge",
+        }
+        if geometry and main_line:
+            summary["full_line"] = app_line + main_line + main_line[::-1] + app_line[::-1]
+        return summary
+
+    n_reps = reps if reps and 1 <= reps <= 20 else (6 if kind == "hills" else 4)
+    total_m = 2 * app_m + n_reps * main_m
+    if kind == "hills":
+        # Each hill repeat climbs up then jogs back down.
+        total_m = 2 * app_m + n_reps * 2 * main_m
+        summary = {
+            "warmup_m": app_m,
+            "reps": n_reps,
+            "effort_block_m": main_m,
+            "total_gain_m": round(n_reps * float(main.get("gain", 0)), 1),
+            "cooldown_m": app_m,
+            "total_m": total_m,
+            "label": f"{n_reps} × {main_m} m côtes (+{round(n_reps * float(main.get('gain', 0)))} m D+)",
+        }
+    else:
+        summary = {
+            "warmup_m": app_m,
+            "reps": n_reps,
+            "effort_block_m": main_m,
+            "cooldown_m": app_m,
+            "total_m": total_m,
+            "label": f"{n_reps} × {main_m} m fractionné plat",
+        }
+    if geometry and main_line:
+        body = []
+        for i in range(n_reps):
+            body.extend(main_line if i % 2 == 0 else main_line[::-1])
+        summary["full_line"] = app_line + body + app_line[::-1]
+    return summary
 
 
 def to_gpx(line: list[list[float]], name: str = "repeats") -> str:

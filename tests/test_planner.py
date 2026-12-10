@@ -158,4 +158,16 @@ def test_web_api_endpoints():
 
     c = client.post("/api/coach", json={"prompt": "Sortie longue de 10 km vers quinconces"})
     assert c.status_code == 200
-    assert c.json()["plan"]["main"]["traffic_lights"] == 0
+    body = c.json()
+    assert body["plan"]["main"]["traffic_lights"] == 0
+    assert body["plan"]["comparison"]["type"] == "classic_route"
+    assert len(body["plan"]["workout"]["full_line"]) > len(body["plan"]["main"]["line"])
+
+    # Multi-turn follow-up keeps the same location while switching workout parameters.
+    sid = body["session_id"]
+    c1 = client.post("/api/coach", json={"prompt": "4x4 min à 4:15/km ce soir vers les quais de Bordeaux", "session_id": sid})
+    assert c1.status_code == 200 and c1.json()["parsed"]["length_m"] >= 930
+    c2 = client.post("/api/coach", json={"prompt": "Plutôt des blocs de 600 m", "session_id": sid})
+    assert c2.status_code == 200
+    p2 = c2.json()["parsed"]
+    assert p2["where"] == "quai des chartrons" and p2["length_m"] == 600 and p2["lit_priority"] is True

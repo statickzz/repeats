@@ -219,6 +219,65 @@
     padding: 11px 13px;
     font-size: 13.5px;
   }
+  .chat-log {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+  }
+  .msg-user {
+    align-self: flex-end;
+    background: var(--ink);
+    color: #fff;
+    padding: 7px 11px;
+    border-radius: 11px 11px 2px 11px;
+    font-size: 12.5px;
+    max-width: 90%;
+  }
+  .msg-coach {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    padding: 8px 11px;
+    border-radius: 4px 11px 11px 11px;
+    font-size: 12.5px;
+  }
+  .compare-card {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .compare-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .compare-col {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  .compare-col.win { border-color: #86efac; background: #f0fdf4; }
+  .compare-col.lose { border-color: #fecaca; background: #fff; }
+  .workout-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
   .tool-pills {
     display: flex;
     flex-wrap: wrap;
@@ -390,16 +449,25 @@
     <div class="card coach-card">
       <div class="section-head">
         <h2 class="section-title coach-title">AI Running Coach (Gemini ADK)</h2>
-        <button type="button" class="btn btn-secondary btn-sm" id="toggle-key" title="Configure Gemini API key">API Key</button>
+        <div class="btn-group">
+          <button type="button" class="btn btn-secondary btn-sm" id="reset-chat" style="display:none">New chat</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="toggle-key" title="Configure Gemini API key">API Key</button>
+        </div>
       </div>
+      <div id="chat-log" class="chat-log" style="display:none"></div>
       <textarea id="prompt" placeholder="Ex: Je veux faire un 4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge"></textarea>
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn btn-primary" id="ask-coach">Ask Coach</button>
       </div>
-      <div class="presets">
+      <div class="presets" id="presets">
         <button type="button" class="chip" data-preset="4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge">⚡ 4×4 @ 4:15 · Quais (soir)</button>
         <button type="button" class="chip" data-preset="Séance de côtes au parc du mirail">⛰️ Côtes · Parc du Mirail</button>
         <button type="button" class="chip" data-preset="Sortie longue de 10 km vers quinconces sans feu rouge">🏃 10 km · Quinconces</button>
+      </div>
+      <div id="followups" class="presets" style="display:none">
+        <button type="button" class="chip" data-followup="Plutôt des blocs de 600 m">↻ Plutôt 600 m</button>
+        <button type="button" class="chip" data-followup="Finalement sur surface souple en parc">🌿 Sur terre / parc</button>
+        <button type="button" class="chip" data-followup="Passe en séance de 6 côtes au même endroit">⛰️ 6 côtes ici</button>
       </div>
       <div id="key-box" class="key-box">
         <label for="gemini-key">Gemini API Key (optional — stays in this browser tab)</label>
@@ -452,9 +520,10 @@
   <div class="map-wrap">
     <div id="map"></div>
     <div class="map-legend">
-      <span class="leg-item"><span class="leg-line" style="background:#ea580c"></span>Workout block</span>
+      <span class="leg-item"><span class="leg-line" style="background:#ea580c"></span>Workout</span>
       <span class="leg-item"><span class="leg-line" style="background:#0284c7;border-top:2px dashed #0284c7;height:0"></span>Approach</span>
-      <span class="leg-item"><span class="leg-line" style="background:#94a3b8;height:2px"></span>Uninterrupted [:RUN]</span>
+      <span class="leg-item"><span class="leg-line" style="background:#dc2626;border-top:2px dashed #dc2626;height:0"></span>Classic GPS</span>
+      <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#dc2626;display:inline-block"></span>Avoided light</span>
     </div>
   </div>
 </div>
@@ -471,11 +540,15 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 
 const networkLayer = L.layerGroup().addTo(map);
 const resultsLayer = L.layerGroup().addTo(map);
+const compareLayer = L.layerGroup().addTo(map);
 let clickPoint = null, clickMarker = null;
 let appMode = 'booting';
 let worker = null;
 let currentPlan = null;
 let selectedIdx = 0;
+let showCompare = true;
+let sessionId = null;
+let chatTurns = [];
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -528,9 +601,23 @@ function renderElevationSvg(profile) {
 
 function drawPlanOnMap(plan, idx = 0) {
   resultsLayer.clearLayers();
+  compareLayer.clearLayers();
   const options = plan.options || [];
   const main = options[idx] || plan.main;
   const bounds = [];
+
+  if (showCompare && plan.comparison) {
+    const comp = plan.comparison;
+    if (comp.line && comp.line.length > 1) {
+      const cLine = L.polyline(comp.line, { color: '#dc2626', weight: 3.5, dashArray: '5 7', opacity: 0.7 }).addTo(compareLayer);
+      cLine.bindPopup(`Classic GPS shortest path: ${Math.round(comp.metres)} m, ${comp.traffic_lights} traffic lights, ${comp.interruptions} stops`);
+      bounds.push(cLine);
+    }
+    (comp.signal_points || []).forEach(([la, lo]) => {
+      L.circleMarker([la, lo], { radius: 5, color: '#fff', weight: 1.5, fillColor: '#dc2626', fillOpacity: 0.9 })
+        .bindPopup('Traffic light avoided by repeats').addTo(compareLayer);
+    });
+  }
 
   if (plan.approach && plan.approach.line && plan.approach.line.length > 1) {
     const appLine = L.polyline(plan.approach.line, { color: '#0284c7', weight: 3.5, dashArray: '6 8', opacity: 0.9 }).addTo(resultsLayer);
@@ -584,15 +671,14 @@ function renderResult({ coachAnswer, toolCalls, modeLabel, plan, error }) {
 
   let html = '';
 
-  if (coachAnswer) {
-    const pills = (toolCalls || []).map((t) => `<span class="tool-pill">${esc(t.name)}(${esc(JSON.stringify(t.args))})</span>`).join('');
-    html += `<div class="coach-reply">
+  if (toolCalls && toolCalls.length) {
+    const pills = toolCalls.map((t) => `<span class="tool-pill">${esc(t.name)}(${esc(JSON.stringify(t.args))})</span>`).join('');
+    html += `<div class="card" style="padding:9px 12px">
       <div class="section-head" style="margin-bottom:4px">
-        <span class="section-title coach-title">Coach response</span>
+        <span class="section-title coach-title">Agent tool calls</span>
         <span class="tiny">${esc(modeLabel || '')}</span>
       </div>
-      <div>${fmtBold(coachAnswer)}</div>
-      ${pills ? `<div class="tool-pills">${pills}</div>` : ''}
+      <div class="tool-pills" style="margin-top:0">${pills}</div>
     </div>`;
   }
 
@@ -608,6 +694,25 @@ function renderResult({ coachAnswer, toolCalls, modeLabel, plan, error }) {
 
   if (main) {
     const am = plan.amenities || {};
+    const comp = plan.comparison;
+    const wk = plan.workout;
+
+    if (comp && (comp.type === 'classic_route' || (comp.signal_points && comp.signal_points.length))) {
+      const isRoute = comp.type === 'classic_route';
+      html += `<div class="compare-card">
+        <div class="section-head" style="margin-bottom:4px">
+          <span class="section-title" style="color:#991b1b">Classic GPS vs repeats</span>
+          <label class="check-pill" style="padding:2px 8px;font-size:11px;margin:0">
+            <input type="checkbox" id="toggle-compare" ${showCompare ? 'checked' : ''}> Show on map
+          </label>
+        </div>
+        ${isRoute ? `<div class="compare-grid">
+          <div class="compare-col win"><b>repeats (graph)</b><br>0 traffic lights · ${main.interruptions} crossings</div>
+          <div class="compare-col lose"><b>Classic GPS</b><br>${comp.traffic_lights} traffic lights · ${comp.interruptions} crossings</div>
+        </div>` : `<div class="tiny" style="color:#7f1d1d"><b>${comp.traffic_lights} traffic light(s)</b> within 250 m avoided by staying inside an uninterrupted <code>[:RUN]</code> block.</div>`}
+      </div>`;
+    }
+
     const m1 = plan.kind === 'long'
       ? { v: `${(main.round_trip_m / 1000).toFixed(1)} km`, l: 'Round trip' }
       : { v: `${Math.round(main.metres)} m`, l: 'Uninterrupted' };
@@ -637,11 +742,19 @@ function renderResult({ coachAnswer, toolCalls, modeLabel, plan, error }) {
     if (am.water_m != null) extras.push(`Water: ${Math.round(am.water_m)} m`);
     if (am.tram) extras.push(`Tram ${am.tram.name}: ${Math.round(am.tram.m)} m`);
 
+    const workoutHtml = wk ? `<div class="workout-bar">
+      <span><b>Full session:</b> ${esc(wk.label)} · Total <b>${(wk.total_m / 1000).toFixed(1)} km</b> (incl. warm-up &amp; cool-down)</span>
+    </div>` : '';
+
     html += `<div class="card">
       <div class="section-head">
-        <span class="section-title">Selected workout segment</span>
-        ${main.line && main.line.length ? '<button type="button" class="btn btn-primary btn-sm" id="dl-gpx">Download .gpx</button>' : ''}
+        <span class="section-title">Selected workout</span>
+        <div class="btn-group">
+          ${wk && wk.full_line && wk.full_line.length ? '<button type="button" class="btn btn-primary btn-sm" id="dl-full-gpx">Full session .gpx</button>' : ''}
+          ${main.line && main.line.length ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-gpx">Segment .gpx</button>' : ''}
+        </div>
       </div>
+      ${workoutHtml}
       <div class="metrics">
         <div class="metric"><div class="metric-val">${m1.v}</div><div class="metric-lbl">${m1.l}</div></div>
         <div class="metric"><div class="metric-val">${m2.v}</div><div class="metric-lbl">${m2.l}</div></div>
@@ -670,6 +783,17 @@ function renderResult({ coachAnswer, toolCalls, modeLabel, plan, error }) {
   $('out').innerHTML = html;
   drawPlanOnMap(plan, 0);
 
+  const cmpToggle = $('toggle-compare');
+  if (cmpToggle) {
+    cmpToggle.onchange = () => {
+      showCompare = cmpToggle.checked;
+      drawPlanOnMap(currentPlan, selectedIdx);
+    };
+  }
+  const dlFull = $('dl-full-gpx');
+  if (dlFull && plan.workout && plan.workout.full_line) {
+    dlFull.onclick = () => downloadGpx(plan.workout.full_line, `repeats-full-${plan.kind}`);
+  }
   const dl = $('dl-gpx');
   if (dl && main && main.line) {
     dl.onclick = () => downloadGpx((currentPlan.options[selectedIdx] || currentPlan.main).line, `repeats-${plan.kind}`);
@@ -702,10 +826,28 @@ function parseBrowserPrompt(text) {
   return { kind, length, lit_priority: lit, surface, where, zone: needMirail ? 'mirail' : 'centre' };
 }
 
-async function runCoach(promptText) {
+function renderChatLog() {
+  const el = $('chat-log');
+  if (!chatTurns.length) {
+    el.style.display = 'none';
+    $('reset-chat').style.display = 'none';
+    $('followups').style.display = 'none';
+    return;
+  }
+  el.style.display = 'flex';
+  $('reset-chat').style.display = 'inline-flex';
+  $('followups').style.display = 'flex';
+  el.innerHTML = chatTurns.map((t) =>
+    `<div class="msg-user">${esc(t.user)}</div><div class="msg-coach">${fmtBold(t.coach)}</div>`
+  ).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+async function runCoach(promptText, reset = false) {
   const prompt = (promptText ?? $('prompt').value).trim();
   if (!prompt) return;
-  $('prompt').value = prompt;
+  if (reset) { sessionId = null; chatTurns = []; renderChatLog(); }
+  $('prompt').value = '';
   $('ask-coach').disabled = true;
   $('ask-coach').textContent = 'Searching graph…';
   try {
@@ -714,10 +856,13 @@ async function runCoach(promptText) {
       const res = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, api_key: apiKey || undefined }),
+        body: JSON.stringify({ prompt, api_key: apiKey || undefined, session_id: sessionId || undefined }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Coach request failed');
+      sessionId = data.session_id || sessionId;
+      chatTurns.push({ user: prompt, coach: data.answer });
+      renderChatLog();
       renderResult({
         coachAnswer: data.answer,
         toolCalls: data.tool_calls,
@@ -729,7 +874,7 @@ async function runCoach(promptText) {
       if (parsed.zone !== worker._zone) {
         await switchBrowserZone(parsed.zone);
       }
-      worker._pendingCoach = parsed;
+      worker._pendingCoach = { ...parsed, prompt };
       worker.postMessage(parsed);
     }
   } catch (err) {
@@ -830,6 +975,7 @@ async function boot() {
   if (savedKey) $('gemini-key').value = savedKey;
   $('gemini-key').addEventListener('input', () => sessionStorage.setItem('repeats_gemini_key', $('gemini-key').value));
   $('toggle-key').onclick = () => $('key-box').classList.toggle('open');
+  $('reset-chat').onclick = () => { sessionId = null; chatTurns = []; renderChatLog(); };
   $('ask-coach').onclick = () => runCoach();
   $('go').onclick = runDirectSearch;
   $('z-centre').onclick = () => switchBrowserZone('centre');
@@ -837,8 +983,11 @@ async function boot() {
   $('prompt').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runCoach(); }
   });
-  document.querySelectorAll('.chip').forEach((c) => {
-    c.onclick = () => runCoach(c.dataset.preset);
+  document.querySelectorAll('[data-preset]').forEach((c) => {
+    c.onclick = () => runCoach(c.dataset.preset, true);
+  });
+  document.querySelectorAll('[data-followup]').forEach((c) => {
+    c.onclick = () => runCoach(c.dataset.followup, false);
   });
   $('where').oninput = () => { clickPoint = null; if (clickMarker) { clickMarker.remove(); clickMarker = null; } };
   map.on('click', (e) => {

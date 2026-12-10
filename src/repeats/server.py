@@ -74,7 +74,8 @@ def create_app(store: str) -> Starlette:
             return JSONResponse({"error": "Missing 'prompt'"}, status_code=400)
         api_key = body.get("api_key") or None
         model = body.get("model") or "gemini-2.5-flash"
-        result = await ask_coach(store_path, prompt, api_key=api_key, model=model)
+        session_id = body.get("session_id") or None
+        result = await ask_coach(store_path, prompt, api_key=api_key, model=model, session_id=session_id)
         return JSONResponse(result)
 
     async def api_gpx(request: Request):
