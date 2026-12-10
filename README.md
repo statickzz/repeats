@@ -22,6 +22,7 @@ Route planners (Strava, Garmin) draw a route from A to B without understanding t
 ```mermaid
 graph LR
   R["(:Runner)"] -->|"[:PREFERS]"| Pref["(:Preference {surface, lit})"]
+  R -->|"[:AVOIDS]"| Av["(:AvoidedSpot)"]
   R -->|"[:LOGGED]"| WLog["(:WorkoutLog)"]
   P1["(:Place {name: 'Le Mirail'})"] -->|"[:NEAR {m: 576}]"| P2["(:Place {name: 'Parc de la mairie'})"]
   J1["(:Junction)"] -->|"[:IN_PLACE]"| P2
@@ -100,7 +101,7 @@ You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 50 tests (47 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
+.venv/bin/python -m pytest -q    # 53 tests (50 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
 python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + OPFS (also run in CI)
 ```
 
