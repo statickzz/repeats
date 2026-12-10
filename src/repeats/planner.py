@@ -711,7 +711,12 @@ class Planner:
             lat, lon = loc["lat"], loc["lon"]
             evidence = list(loc["evidence"])
             hops = list(loc["graph_hops"])
-            plan = {"kind": kind, "from": {"lat": lat, "lon": lon}, "main": None}
+            spot = (
+                (loc.get("park") or {}).get("name")
+                or (loc.get("place") or {}).get("name")
+                or None
+            )
+            plan = {"kind": kind, "spot": spot, "from": {"lat": lat, "lon": lon}, "main": None}
             if kind == "hills":
                 min_m, max_m = _hill_bounds(length)
                 found = []

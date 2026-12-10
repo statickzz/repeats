@@ -576,6 +576,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
   const avoidedNames = (prof.avoided || []).map((a) => a.name).filter(Boolean);
   const avoidedCoords = resolveAvoidedCoords(avoidedNames);
   let place = null;
+  let spotName = null;
 
   if (where && (lat == null || lon == null)) {
     const ll = parseLatLon(where);
@@ -590,11 +591,13 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       }
       const p = found.rows[0];
       lat = p.lat; lon = p.lon;
+      spotName = p.name;
       evidence.push(`"${where}" matched ${p.name} (${p.kind})`);
       hops.push({ node: p.name, label: p.kind });
       if (p.kind === 'park' || p.kind === 'wood') place = { id: p.id, name: p.name };
       else if (p.near && p.near.name) {
         place = p.near;
+        spotName = p.near.name;
         evidence.push(`${p.name} is ${Math.round(p.near.m)} m from ${p.near.name} (NEAR)`);
         hops.push({ rel: `NEAR (${Math.round(p.near.m)} m)`, node: p.near.name, label: 'park' });
       }
@@ -782,6 +785,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
   const cleanOptions = options.map(({ _ids, ...o }) => o);
   return {
     kind,
+    spot: spotName,
     from: { lat, lon },
     main: cleanOptions[0] || null,
     options: cleanOptions,

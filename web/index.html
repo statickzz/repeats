@@ -462,91 +462,167 @@
 
   .turn-card {
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: 14px;
     border: 1px solid var(--stone-200);
     background: #fff;
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.03);
   }
   .turn-card-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     border-bottom: 1px solid var(--stone-200);
-    padding: 8px 12px;
-    font-size: 12.5px;
+    padding: 11px 14px;
+  }
+  .card-title-wrap { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .card-spot {
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--stone-900);
+    line-height: 1.25;
+  }
+  .card-sub {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--stone-500);
+  }
+  .card-badge {
+    font-size: 10.5px;
     font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--teal-50);
+    color: var(--teal-800);
   }
-  .turn-card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .ghost-btn {
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--stone-600);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .ghost-btn:hover { background: var(--stone-100); color: var(--stone-900); }
 
-  .metrics-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .metric-box {
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     background: var(--stone-50);
-    border: 1px solid var(--stone-200);
-    border-radius: 8px;
-    padding: 7px 9px;
+    border-bottom: 1px solid var(--stone-200);
   }
-  .metric-val { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .metric-lbl { font-size: 11px; color: var(--stone-600); }
+  .metric-box {
+    padding: 10px 12px;
+    min-width: 0;
+  }
+  .metric-box + .metric-box { border-left: 1px solid var(--stone-200); }
+  .metric-val {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--stone-900);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .metric-lbl { font-size: 11px; color: var(--stone-500); margin-top: 2px; }
+
+  .turn-card-body { display: flex; flex-direction: column; }
+  .card-sections { padding: 11px 14px; display: flex; flex-direction: column; gap: 10px; }
 
   .stripe-row {
     display: flex;
-    align-items: stretch;
-    gap: 10px;
-    padding: 6px 8px;
-    border-radius: 8px;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 9px;
     background: var(--stone-50);
-    font-size: 12.5px;
+    font-size: 12px;
+    color: var(--stone-700);
+    line-height: 1.4;
   }
-  .stripe { width: 4px; border-radius: 999px; flex-shrink: 0; }
-  .stripe.teal { background: var(--teal-700); }
-  .stripe.red { background: var(--red-700); }
-  .stripe.sky { background: var(--sky-700); }
+  .stripe-row.warn { background: var(--red-50); color: #7f1d1d; }
+  .dot-ind { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot-ind.teal { background: var(--teal-700); }
+  .dot-ind.red { background: var(--red-700); }
+  .dot-ind.sky { background: var(--sky-700); }
 
   .compare-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .cmp-box {
-    border-radius: 8px;
-    padding: 6px 8px;
+    border-radius: 9px;
+    padding: 7px 9px;
     font-size: 11.5px;
+    line-height: 1.35;
     border: 1px solid var(--stone-200);
   }
-  .cmp-box.win { background: var(--green-50); border-color: #bbf7d0; }
-  .cmp-box.lose { background: var(--red-50); border-color: var(--red-200); }
+  .cmp-box.win { background: var(--green-50); border-color: #bbf7d0; color: #14532d; }
+  .cmp-box.lose { background: var(--red-50); border-color: var(--red-200); color: #7f1d1d; }
 
-  .elev-svg { width: 100%; height: 64px; display: block; }
+  .elev-wrap { display: flex; flex-direction: column; gap: 3px; }
+  .elev-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--stone-500); font-variant-numeric: tabular-nums; }
+  .elev-svg { width: 100%; height: 54px; display: block; }
 
-  .opt-list { display: flex; flex-direction: column; gap: 4px; }
+  .amen-strip {
+    font-size: 11.5px;
+    color: var(--stone-500);
+    line-height: 1.45;
+  }
+
+  .opt-section-lbl { font-size: 11px; font-weight: 600; color: var(--stone-500); margin-bottom: 3px; }
+  .opt-list { display: flex; flex-direction: column; gap: 3px; }
   .opt-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 6px 8px;
+    padding: 6px 9px;
     border-radius: 8px;
     border: 1px solid transparent;
     cursor: pointer;
     font-size: 12px;
+    color: var(--stone-700);
+    transition: background 0.12s, border-color 0.12s;
   }
   .opt-row:hover { background: var(--stone-100); }
-  .opt-row.active { background: var(--teal-50); border-color: #99f6e4; }
+  .opt-row.active { background: var(--teal-50); border-color: #99f6e4; color: var(--stone-900); }
 
-  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .turn-card-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--stone-200);
+    padding: 9px 14px;
+    background: var(--stone-50);
+  }
   .pill-btn {
     font: inherit;
     font-size: 12px;
     font-weight: 600;
-    padding: 5px 10px;
+    padding: 5px 11px;
     border-radius: 8px;
     border: 1px solid var(--stone-200);
     background: #fff;
-    color: var(--stone-900);
+    color: var(--stone-800);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    transition: background 0.12s, border-color 0.12s;
   }
-  .pill-btn:hover { background: var(--stone-100); }
+  .pill-btn:hover { background: var(--stone-100); border-color: var(--stone-300); }
   .pill-btn.primary { background: var(--teal-700); border-color: var(--teal-700); color: #fff; }
-  .pill-btn.primary:hover { background: var(--teal-800); }
+  .pill-btn.primary:hover { background: var(--teal-800); border-color: var(--teal-800); }
 
   .followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
   .followup-chip {
@@ -565,8 +641,9 @@
   .hop-node { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--stone-100); }
   .hop-rel { font: 10.5px/1.2 ui-monospace, monospace; color: var(--teal-700); background: var(--teal-50); padding: 2px 5px; border-radius: 5px; }
 
-  details.turn-details { border-top: 1px solid var(--stone-200); padding: 8px 12px; font-size: 12px; }
-  details.turn-details summary { cursor: pointer; font-weight: 600; color: var(--stone-700); }
+  details.turn-details { border-top: 1px solid var(--stone-200); padding: 8px 14px; font-size: 11.5px; background: #fff; }
+  details.turn-details summary { cursor: pointer; font-weight: 600; color: var(--stone-600); }
+  details.turn-details summary:hover { color: var(--stone-900); }
   details.turn-details pre {
     font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
     white-space: pre-wrap;
@@ -1207,6 +1284,13 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
+function formatInlineMd(text) {
+  return esc(text)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
 function renderMarkdown(text) {
   const lines = String(text || '').split('\n');
   let html = '', inList = false;
@@ -1216,19 +1300,15 @@ function renderMarkdown(text) {
       if (inList) { html += '</ul>'; inList = false; }
       continue;
     }
-    const fmt = esc(line)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>');
     if (/^#{1,4}\s+/.test(line)) {
       if (inList) { html += '</ul>'; inList = false; }
-      html += `<h3>${fmt.replace(/^#{1,4}\s+/, '')}</h3>`;
+      html += `<h3>${formatInlineMd(line.replace(/^#{1,4}\s+/, ''))}</h3>`;
     } else if (/^[\*\-•]\s+/.test(line)) {
       if (!inList) { html += '<ul>'; inList = true; }
-      html += `<li>${fmt.replace(/^[\*\-•]\s+/, '')}</li>`;
+      html += `<li>${formatInlineMd(line.replace(/^[\*\-•]\s+/, ''))}</li>`;
     } else {
       if (inList) { html += '</ul>'; inList = false; }
-      html += `<p>${fmt}</p>`;
+      html += `<p>${formatInlineMd(line)}</p>`;
     }
   }
   if (inList) html += '</ul>';
@@ -1252,7 +1332,7 @@ function downloadGpx(line, name) {
 
 function renderElevationSvg(profile) {
   if (!profile || profile.length < 2) return '';
-  const w = 360, h = 64, pad = 6;
+  const w = 360, h = 54, pad = 5;
   const maxD = Math.max(1, profile[profile.length - 1][0]);
   const eles = profile.map((p) => p[1]);
   const minE = Math.min(...eles), maxE = Math.max(...eles);
@@ -1263,13 +1343,13 @@ function renderElevationSvg(profile) {
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   const area = `${pad},${h - pad} ${pts.join(' ')} ${(w - pad).toFixed(1)},${h - pad}`;
-  return `<div>
-    <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--stone-500);margin-bottom:2px">
-      <span>Elevation profile</span><span>${minE.toFixed(1)} m → ${maxE.toFixed(1)} m</span>
+  return `<div class="elev-wrap">
+    <div class="elev-head">
+      <span>Elevation profile</span><span>${minE.toFixed(1)} m to ${maxE.toFixed(1)} m</span>
     </div>
     <svg class="elev-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-      <polygon points="${area}" fill="rgba(15,118,110,0.14)"></polygon>
-      <polyline points="${pts.join(' ')}" fill="none" stroke="#0f766e" stroke-width="2.2" stroke-linejoin="round"></polyline>
+      <polygon points="${area}" fill="rgba(15,118,110,0.12)"></polygon>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#0f766e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
     </svg>
   </div>`;
 }
@@ -1400,6 +1480,48 @@ function computeFullLineForOption(plan, opt) {
   return [...appLine, ...body, ...appLine.slice().reverse()];
 }
 
+function kindLabel(kind) {
+  if (kind === 'hills') return 'Hill repeats';
+  if (kind === 'long') return 'Long run';
+  return 'Flat intervals';
+}
+
+function resolveSpotTitle(plan, main) {
+  if (plan && plan.spot) return plan.spot;
+  const hops = (plan && plan.graph_hops) || [];
+  const parkHop = hops.find((h) => h.label === 'park' || h.label === 'wood');
+  if (parkHop && parkHop.node) return parkHop.node;
+  if (hops[0] && hops[0].node && hops[0].label !== 'stretch' && hops[0].label !== 'climb' && hops[0].label !== 'route') {
+    return hops[0].node;
+  }
+  if (main && Array.isArray(main.along) && main.along.length) {
+    const named = main.along.find((s) => s && !/^unnamed/i.test(s));
+    if (named) return named;
+  }
+  return kindLabel(plan && plan.kind);
+}
+
+function summarizePlanBrief(plan) {
+  const main = plan && (plan.main || (plan.options && plan.options[0]));
+  if (!main) {
+    return `No uninterrupted ${kindLabel(plan && plan.kind).toLowerCase()} segment was found in this area. Try another workout type or nearby spot.`;
+  }
+  const spot = resolveSpotTitle(plan, main);
+  const comp = (main && main.comparison) || (plan && plan.comparison);
+  if (plan.kind === 'hills') {
+    return `Matched an uninterrupted **${Math.round(main.metres)} m** climb (+${main.gain} m, ${main.grade}% grade) at **${spot}** with zero road crossings.`;
+  }
+  if (plan.kind === 'long') {
+    const avoided = comp && comp.traffic_lights
+      ? (comp.type === 'classic_route'
+          ? ` — avoiding ${comp.traffic_lights} traffic lights compared to a classic GPS route`
+          : ` — avoiding ${comp.traffic_lights} nearby traffic lights`)
+      : '';
+    return `Mapped a **${(main.round_trip_m / 1000).toFixed(1)} km** round-trip long run from **${spot}** with **0 traffic lights**${avoided}.`;
+  }
+  return `Found an uninterrupted **${Math.round(main.metres)} m** flat stretch near **${spot}** (${Math.round(100 * (main.carfree || 0))}% car-free, 0 traffic lights).`;
+}
+
 function renderCardBodyHtml(plan, tid, idx) {
   const options = (plan && plan.options) || [];
   const main = options[idx] || (plan && plan.main);
@@ -1424,16 +1546,16 @@ function renderCardBodyHtml(plan, tid, idx) {
 
   let compHtml = '';
   if (comp && (comp.type === 'classic_route' || (comp.signal_points && comp.signal_points.length))) {
-    const toggleBtn = `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--stone-600);cursor:pointer;margin-left:auto"><input type="checkbox" class="cmp-toggle" data-tid="${tid}" ${showCompare ? 'checked' : ''} style="width:auto">Show on map</label>`;
+    const toggleBtn = `<label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--stone-600);cursor:pointer;margin-left:auto;white-space:nowrap"><input type="checkbox" class="cmp-toggle" data-tid="${tid}" ${showCompare ? 'checked' : ''} style="width:auto">Show on map</label>`;
     compHtml = comp.type === 'classic_route'
       ? `<div>
-          <div style="display:flex;align-items:center;margin-bottom:4px;font-size:11.5px;font-weight:600;color:var(--stone-600)"><span>Classic GPS vs repeats</span>${toggleBtn}</div>
+          <div style="display:flex;align-items:center;margin-bottom:5px;font-size:11.5px;font-weight:600;color:var(--stone-600)"><span>Classic GPS vs repeats</span>${toggleBtn}</div>
           <div class="compare-split">
-            <div class="cmp-box win"><b>repeats (graph)</b><br>0 traffic lights · ${main.interruptions} crossings</div>
+            <div class="cmp-box win"><b>repeats</b><br>0 traffic lights · ${main.interruptions} crossings</div>
             <div class="cmp-box lose"><b>Classic GPS</b><br>${comp.traffic_lights} traffic lights · ${comp.interruptions} crossings</div>
           </div>
         </div>`
-      : `<div class="stripe-row"><span class="stripe red"></span><span style="flex:1"><b>${comp.traffic_lights} traffic light(s)</b> within 250 m avoided via <code>[:RUN]</code> segments.</span>${toggleBtn}</div>`;
+      : `<div class="stripe-row warn"><span class="dot-ind red"></span><span style="flex:1"><b>${comp.traffic_lights} traffic light${comp.traffic_lights === 1 ? '' : 's'}</b> avoided within 250 m</span>${toggleBtn}</div>`;
   }
 
   let wkHtml = '';
@@ -1453,30 +1575,34 @@ function renderCardBodyHtml(plan, tid, idx) {
         label = `${nReps} x ${mM} m flat intervals`;
       }
     }
-    wkHtml = `<div class="stripe-row"><span class="stripe teal"></span><span><b>Full session:</b> ${esc(label)} · Total <b>${(totalM / 1000).toFixed(1)} km</b></span></div>`;
+    const totalSuffix = plan.kind === 'long' ? '' : ` · <b>${(totalM / 1000).toFixed(1)} km</b> total`;
+    wkHtml = `<div class="stripe-row"><span class="dot-ind teal"></span><span><b>Full session:</b> ${esc(label)}${totalSuffix}</span></div>`;
   }
 
   const amenParts = [];
   if (am.water_m != null) amenParts.push(`Water ${Math.round(am.water_m)} m`);
   if (am.toilets_m != null) amenParts.push(`Toilets ${Math.round(am.toilets_m)} m`);
-  if (am.tram) amenParts.push(`Tram ${am.tram.name} ${Math.round(am.tram.m)} m`);
+  if (am.tram) amenParts.push(`Tram ${am.tram.name} (${Math.round(am.tram.m)} m)`);
   if (plan.connectivity && plan.connectivity.linked_blocks) {
     amenParts.push(`${plan.connectivity.linked_blocks} linked blocks (${plan.connectivity.signal_free_links} signal-free)`);
   }
-  const amenHtml = amenParts.length ? `<div style="font-size:11.5px;color:var(--stone-600)">${esc(amenParts.join(' · '))}</div>` : '';
+  const amenHtml = amenParts.length ? `<div class="amen-strip">${esc(amenParts.join(' · '))}</div>` : '';
 
-  const optHtml = options.length > 1 ? `<div class="opt-list">${options.map((o, i) => {
-    const desc = plan.kind === 'hills'
-      ? `<b>${Math.round(o.metres)} m</b> · +${o.gain} m (${o.grade}%)`
-      : `<b>${Math.round(o.metres)} m</b> · Δ${o.ele_range} m · ${Math.round(100 * (o.carfree || 0))}% car-free`;
-    return `<div class="opt-row ${i === idx ? 'active' : ''}" data-tid="${tid}" data-idx="${i}">
-      <span>${desc}</span><span style="color:var(--stone-500)">${o.from_m != null ? Math.round(o.from_m) + ' m' : ''}</span>
-    </div>`;
-  }).join('')}</div>` : '';
+  const optHtml = options.length > 1 ? `<div>
+    <div class="opt-section-lbl">Alternative spots</div>
+    <div class="opt-list">${options.map((o, i) => {
+      const desc = plan.kind === 'hills'
+        ? `<b>${Math.round(o.metres)} m</b> · +${o.gain} m (${o.grade}%)`
+        : `<b>${Math.round(o.metres)} m</b> · ${o.ele_range} m range · ${Math.round(100 * (o.carfree || 0))}% car-free`;
+      return `<div class="opt-row ${i === idx ? 'active' : ''}" data-tid="${tid}" data-idx="${i}">
+        <span>${desc}</span><span style="color:var(--stone-500);font-variant-numeric:tabular-nums">${o.from_m != null ? Math.round(o.from_m) + ' m' : ''}</span>
+      </div>`;
+    }).join('')}</div>
+  </div>` : '';
 
   const tracksHtml = (plan && plan.tracks && plan.tracks.length)
-    ? `<div style="display:flex;flex-direction:column;gap:4px"><div style="font-size:11.5px;font-weight:600;color:var(--stone-600)">Nearby athletics tracks (${plan.tracks.length})</div>${plan.tracks.map((tr) =>
-        `<div class="stripe-row"><span class="stripe sky"></span><span><b>${esc(tr.name)}</b> · ${tr.len_m || '?'} m${tr.is_oval ? ' oval' : ''}${tr.surface ? ' · ' + esc(tr.surface) : ''}${tr.lit === 'yes' ? ' · lit' : ''} · ${Math.round(tr.from_m || 0)} m away</span></div>`
+    ? `<div style="display:flex;flex-direction:column;gap:4px"><div class="opt-section-lbl">Nearby athletics tracks (${plan.tracks.length})</div>${plan.tracks.map((tr) =>
+        `<div class="stripe-row"><span class="dot-ind sky"></span><span><b>${esc(tr.name)}</b> · ${tr.len_m || '?'} m${tr.is_oval ? ' oval' : ''}${tr.surface ? ' · ' + esc(tr.surface) : ''}${tr.lit === 'yes' ? ' · lit' : ''} · ${Math.round(tr.from_m || 0)} m away</span></div>`
       ).join('')}</div>`
     : '';
 
@@ -1485,12 +1611,14 @@ function renderCardBodyHtml(plan, tid, idx) {
       <div class="metric-box"><div class="metric-val">${m2.v}</div><div class="metric-lbl">${m2.l}</div></div>
       <div class="metric-box"><div class="metric-val">${m3.v}</div><div class="metric-lbl">${m3.l}</div></div>
     </div>
-    ${wkHtml}
-    ${compHtml}
-    ${renderElevationSvg(main.profile)}
-    ${amenHtml}
-    ${tracksHtml}
-    ${optHtml}`;
+    <div class="card-sections">
+      ${wkHtml}
+      ${compHtml}
+      ${renderElevationSvg(main.profile)}
+      ${amenHtml}
+      ${tracksHtml}
+      ${optHtml}
+    </div>`;
 }
 
 function wireCardBodyInteractions(li, tid) {
@@ -1543,34 +1671,57 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan, llmError }) {
   const toolsHtml = (toolCalls || []).length
     ? `<div style="margin-bottom:6px"><b>Tool calls:</b> ${toolCalls.map((t) => `<code>${esc(t.name)}(${esc(JSON.stringify(t.args))})</code>`).join(' ')}</div>`
     : '';
-  const detailsHtml = (hopsHtml || toolsHtml || cypherHtml)
-    ? `<details class="turn-details"><summary>Context, Connected &amp; Cypher (${traceTotal.toFixed(1)} ms)</summary><div style="margin-top:8px">${hopsHtml}${toolsHtml}${cypherHtml}</div></details>`
+  const evListHtml = (plan && plan.evidence && plan.evidence.length)
+    ? `<div style="margin-bottom:6px;color:var(--stone-600)">${plan.evidence.map((e) => `<div>- ${esc(e)}</div>`).join('')}</div>`
     : '';
+  const detailsHtml = (hopsHtml || evListHtml || toolsHtml || cypherHtml)
+    ? `<details class="turn-details"><summary>Graph query &amp; Cypher proof (${traceTotal.toFixed(1)} ms)</summary><div style="margin-top:8px">${hopsHtml}${evListHtml}${toolsHtml}${cypherHtml}</div></details>`
+    : '';
+
+  const focusIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
+  const dlIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 
   let cardHtml = '';
   if (plan && main) {
+    const spotTitle = resolveSpotTitle(plan, main);
+    const hasFull = Boolean(wk && wk.full_line && wk.full_line.length);
+    const hasSeg = Boolean(main.line && main.line.length);
+    const footHtml = (hasFull || hasSeg)
+      ? `<div class="turn-card-foot">
+          ${hasFull
+            ? `<button type="button" class="pill-btn primary" data-full-gpx="${tid}">${dlIcon}<span>Download GPX</span></button>`
+            : (hasSeg ? `<button type="button" class="pill-btn primary" data-seg-gpx="${tid}">${dlIcon}<span>Download GPX</span></button>` : '')}
+          ${hasFull && hasSeg ? `<button type="button" class="pill-btn" data-seg-gpx="${tid}">Segment only</button>` : ''}
+        </div>`
+      : '';
     cardHtml = `<div class="turn-card">
       <div class="turn-card-head">
-        <span>Matched workout</span>
-        <div class="btn-row">
-          <button type="button" class="pill-btn" data-show-tid="${tid}">Show</button>
-          ${wk && wk.full_line && wk.full_line.length ? `<button type="button" class="pill-btn primary" data-full-gpx="${tid}">Full .gpx</button>` : ''}
-          ${main.line && main.line.length ? `<button type="button" class="pill-btn" data-seg-gpx="${tid}">Segment .gpx</button>` : ''}
+        <div class="card-title-wrap">
+          <span class="card-spot">${esc(spotTitle)}</span>
+          <span class="card-sub">
+            <span>${esc(kindLabel(plan.kind))}</span>
+            <span class="card-badge">0 signals</span>
+          </span>
         </div>
+        <button type="button" class="ghost-btn" data-show-tid="${tid}" title="Center on map">${focusIcon}<span>Map</span></button>
       </div>
       <div class="turn-card-body">${renderCardBodyHtml(plan, tid, 0)}</div>
+      ${footHtml}
       ${detailsHtml}
     </div>`;
   } else if (plan && plan.tracks && plan.tracks.length) {
     const rows = plan.tracks.map((tr) =>
-      `<div class="stripe-row"><span class="stripe sky"></span><span><b>${esc(tr.name)}</b> · ${tr.len_m || '?'} m${tr.is_oval ? ' oval' : ''}${tr.surface ? ' · ' + esc(tr.surface) : ''}${tr.lit === 'yes' ? ' · lit' : ''} · ${Math.round(tr.from_m || 0)} m away</span></div>`
+      `<div class="stripe-row"><span class="dot-ind sky"></span><span><b>${esc(tr.name)}</b> · ${tr.len_m || '?'} m${tr.is_oval ? ' oval' : ''}${tr.surface ? ' · ' + esc(tr.surface) : ''}${tr.lit === 'yes' ? ' · lit' : ''} · ${Math.round(tr.from_m || 0)} m away</span></div>`
     ).join('');
     cardHtml = `<div class="turn-card">
       <div class="turn-card-head">
-        <span>Nearby athletics tracks (${plan.tracks.length})</span>
-        <button type="button" class="pill-btn" data-show-tid="${tid}">Show on map</button>
+        <div class="card-title-wrap">
+          <span class="card-spot">Nearby athletics tracks</span>
+          <span class="card-sub"><span>${plan.tracks.length} matched</span></span>
+        </div>
+        <button type="button" class="ghost-btn" data-show-tid="${tid}" title="Center on map">${focusIcon}<span>Map</span></button>
       </div>
-      <div class="turn-card-body">${rows}</div>
+      <div class="turn-card-body"><div class="card-sections">${rows}</div></div>
       ${detailsHtml}
     </div>`;
   }
@@ -1641,7 +1792,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
 
   const prevHistoryLen = browserChatContents.length;
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -1972,11 +2123,7 @@ async function runDirectSearch() {
       const res = await fetch(`/api/session?${qs}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Search failed');
-      const evTxt = (data.evidence || []).join(' · ');
-      const noMatch = !data.main && !(data.tracks && data.tracks.length);
-      const ans = noMatch
-        ? `${evTxt ? evTxt + '. ' : ''}No matching uninterrupted ${kind} segment was found here; try another workout type or nearby area.`
-        : (evTxt || 'Direct graph query completed.');
+      const ans = summarizePlanBrief(data);
       appendModelTurn({ answer: ans, modeLabel: 'Direct Relate graph', plan: data });
       setWorking('');
     } else if (worker) {
@@ -2095,15 +2242,11 @@ function startWasmMode() {
       ? `Saved to Relate browser memory (${pc.prefUpdates.map(([k, v]) => `${k}=${v}`).join(', ')}). `
       : '';
     const trackNote = plan.tracks && plan.tracks.length
-      ? `Nearby tracks: ${plan.tracks.slice(0, 3).map((t) => `${t.name} (${t.len_m || '?'} m, ${Math.round(t.from_m)} m away)`).join(', ')}. `
+      ? `Nearby athletics tracks: ${plan.tracks.slice(0, 3).map((t) => `${t.name} (${t.len_m || '?'} m, ${Math.round(t.from_m)} m away)`).join(', ')}. `
       : '';
-    const evText = (plan.evidence || []).join(' · ');
-    const noMatch = !plan.main && !(plan.tracks && plan.tracks.length);
-    const bodyText = noMatch
-      ? `${evText ? evText + '. ' : ''}No matching uninterrupted ${plan.kind || 'workout'} segment was found in this area; try another workout type or nearby spot.`
-      : (evText ? `${evText}.` : 'Workout search complete.');
+    const bodyText = (plan.main || !(plan.tracks && plan.tracks.length)) ? summarizePlanBrief(plan) : '';
     appendModelTurn({
-      answer: `${prefNote}${trackNote}${bodyText}`,
+      answer: `${prefNote}${trackNote}${bodyText}`.trim(),
       toolCalls: calls.length ? calls : null,
       modeLabel: pc && pc.llmError ? 'Browser fallback (Gemini error)' : 'Browser Relate (zero server)',
       plan,

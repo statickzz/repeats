@@ -55,7 +55,7 @@ Rules:
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
-- In your reply, name the chosen spot, cite the key numbers (distance, elevation, car-free %, avoided traffic lights, approach, nearby water/toilets/tram, full workout volume), and briefly explain how the Relate graph connected the context."""
+- Keep your reply tight and practical (2 to 4 short sentences, no long bulleted spec sheets). An interactive workout card right below your message already displays all metrics, elevation profile, avoided traffic lights, amenities, and GPX exports — so name the chosen spot, give the headline takeaway and one useful running note (lighting, surface, approach, or transit), and invite a quick adjustment if needed."""
 
 _LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
 _MAX_LOCAL_SESSIONS = 256
