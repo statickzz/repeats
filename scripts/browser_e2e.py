@@ -64,7 +64,7 @@ def main() -> None:
                 else None,
             )
 
-            # 1. Boot Relate WASM + OPFS durable memory
+            # 1. Boot Relate WASM + OPFS durable memory & verify 2D scroll-driven runner intro
             page.goto(base_url, wait_until="domcontentloaded")
             page.wait_for_function(
                 "() => document.querySelector('#mode-pill') && document.querySelector('#mode-pill').textContent.includes('Browser')",
@@ -72,6 +72,23 @@ def main() -> None:
             )
             pill = page.locator("#mode-pill").inner_text()
             print("WASM ready:", pill)
+
+            # Verify 2D runner depth contrast & scroll progression across the corridor
+            x0 = float(page.evaluate("document.getElementById('runner-rig').dataset.x"))
+            depth_ok = page.evaluate("""() => {
+              const f = document.getElementById('runner-front');
+              const b = document.getElementById('runner-back');
+              return f && b && f.getAttribute('stroke') !== b.getAttribute('stroke') && Number(b.getAttribute('opacity')) < 0.7;
+            }""")
+            assert depth_ok, "Runner front/back limb intensity contrast missing"
+            travel = page.evaluate("document.getElementById('intro-hero').offsetHeight - window.innerHeight")
+            page.evaluate(f"window.scrollTo({{ top: {int(travel * 0.9)}, behavior: 'instant' }})")
+            page.wait_for_timeout(120)
+            x1 = float(page.evaluate("document.getElementById('runner-rig').dataset.x"))
+            assert x1 - x0 > 600, f"Runner did not traverse left-to-right on scroll: {x0} -> {x1}"
+            page.click("#intro-launch")
+            page.wait_for_timeout(200)
+            print(f"2D scroll runner OK: x={x0:.0f} -> {x1:.0f} with front/back limb depth contrast")
 
             # 2. Preference-only and avoidance-only prompts must update memory without routing to a bogus place
             page.fill("#prompt", "Remember I always run at night and prefer soft park trails")

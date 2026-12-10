@@ -33,12 +33,205 @@
     --chat-width: 480px;
   }
   * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+  }
   html, body {
-    height: 100%;
+    min-height: 100%;
     margin: 0;
     font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color: var(--stone-900);
     background: var(--stone-50);
+  }
+  .intro-hero {
+    position: relative;
+    height: 165vh;
+    background: var(--stone-50);
+    border-bottom: 1px solid var(--stone-200);
+  }
+  .intro-sticky {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: clamp(20px, 3vh, 36px);
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px clamp(20px, 4vw, 48px) 32px;
+  }
+  .intro-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .intro-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--stone-900);
+  }
+  .intro-tag {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--teal-50);
+    color: var(--teal-800);
+    border: 1px solid #99f6e4;
+  }
+  .intro-main {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(24px, 4vh, 44px);
+    margin: auto 0;
+  }
+  .intro-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    align-items: end;
+    gap: clamp(20px, 4vw, 48px);
+  }
+  .intro-copy {
+    max-width: 660px;
+  }
+  .intro-facts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .intro-fact {
+    background: #fff;
+    border: 1px solid var(--stone-200);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .intro-fact-val {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--stone-900);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+  .intro-fact-lbl {
+    margin-top: 4px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--stone-600);
+  }
+  .intro-h1 {
+    margin: 0;
+    font-size: clamp(34px, 4.8vw, 54px);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    font-weight: 750;
+    color: var(--stone-900);
+  }
+  .intro-sub {
+    margin: 14px 0 22px;
+    font-size: clamp(15px, 1.4vw, 17.5px);
+    line-height: 1.5;
+    color: var(--stone-600);
+    max-width: 560px;
+  }
+  .intro-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .intro-cta {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--teal-700);
+    background: var(--teal-700);
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s, transform 0.12s;
+  }
+  .intro-cta:hover { background: var(--teal-800); transform: translateY(-1px); }
+  .intro-cta:active { transform: translateY(0); }
+  .intro-ghost {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 9px;
+    border: 1px solid var(--stone-200);
+    background: #fff;
+    color: var(--stone-700);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .intro-ghost:hover { background: var(--stone-100); border-color: var(--stone-300); }
+  .intro-hint {
+    font-size: 12.5px;
+    color: var(--stone-500);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .runner-stage-wrap {
+    background: #fff;
+    border: 1px solid var(--stone-200);
+    border-radius: 16px;
+    padding: 18px 22px 14px;
+    box-shadow: 0 2px 12px rgba(28, 25, 23, 0.04);
+  }
+  .runner-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+  .runner-telemetry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-top: 12px;
+    margin-top: 6px;
+    border-top: 1px solid var(--stone-100);
+    font-size: 12.5px;
+    color: var(--stone-600);
+    font-variant-numeric: tabular-nums;
+  }
+  .runner-telemetry b { color: var(--stone-900); }
+  .runner-telemetry code {
+    font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--teal-50);
+    color: var(--teal-800);
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .intro-hero { height: auto; }
+    .intro-sticky { position: static; height: auto; min-height: 76dvh; gap: 28px; }
+  }
+  @media (max-width: 900px) {
+    .intro-top { grid-template-columns: 1fr; gap: 18px; }
+  }
+  @media (max-width: 640px) {
+    .intro-hero { height: 145vh; }
+    .intro-sticky { padding: 16px 16px 20px; }
+    .intro-facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .intro-fact { padding: 9px 10px; }
+    .intro-fact-val { font-size: 16px; }
+    .runner-stage-wrap { padding: 12px 12px 10px; }
   }
   .shell {
     display: flex;
@@ -554,17 +747,141 @@
 </style>
 </head>
 <body>
-<div class="shell">
+<section id="intro-hero" class="intro-hero" aria-label="Introduction">
+  <div class="intro-sticky">
+    <nav class="intro-nav">
+      <div class="intro-brand">
+        <span>repeats</span>
+        <span class="intro-tag">Relate by Neo4j</span>
+      </div>
+      <button type="button" class="intro-ghost" id="intro-skip">Open app</button>
+    </nav>
+
+    <div class="intro-main">
+      <div class="intro-top">
+        <div class="intro-copy">
+          <h1 class="intro-h1">Where to run today's workout.</h1>
+          <p class="intro-sub">Local street-topology graphs for flat intervals, steady hill repeats, and traffic-light-free long runs — zero stopping.</p>
+          <div class="intro-actions">
+            <button type="button" class="intro-cta" id="intro-launch">
+              <span>Open the map</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+            </button>
+            <span class="intro-hint">Scroll down to run the corridor</span>
+          </div>
+        </div>
+
+        <div class="intro-facts" aria-label="Graph highlights">
+          <div class="intro-fact">
+            <div class="intro-fact-val">303k</div>
+            <div class="intro-fact-lbl">Street junctions in Paris &amp; Bordeaux</div>
+          </div>
+          <div class="intro-fact">
+            <div class="intro-fact-val">0 vs 32</div>
+            <div class="intro-fact-lbl">Traffic lights on 10 km Luxembourg run</div>
+          </div>
+          <div class="intro-fact">
+            <div class="intro-fact-val">WASM</div>
+            <div class="intro-fact-lbl">Relate graph &amp; OPFS memory in-tab</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="runner-stage-wrap">
+        <svg id="runner-svg" class="runner-svg" viewBox="0 0 1120 224" role="img" aria-label="2D runner crossing an uninterrupted Relate graph path while avoiding traffic lights">
+          <g id="stage-grid" opacity="0.65">
+            <line x1="250" y1="26" x2="250" y2="188" stroke="#e7e5e4" stroke-width="1.5" stroke-dasharray="4 5"/>
+            <line x1="480" y1="26" x2="480" y2="188" stroke="#e7e5e4" stroke-width="1.5" stroke-dasharray="4 5"/>
+            <line x1="720" y1="26" x2="720" y2="188" stroke="#e7e5e4" stroke-width="1.5" stroke-dasharray="4 5"/>
+            <line x1="935" y1="26" x2="935" y2="188" stroke="#e7e5e4" stroke-width="1.5" stroke-dasharray="4 5"/>
+          </g>
+
+          <g fill="#78716c" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">
+            <text x="56" y="206">0 m</text>
+            <text x="480" y="206" text-anchor="middle">480 m</text>
+            <text x="1064" y="206" text-anchor="end">953 m</text>
+            <text x="262" y="54" fill="#a8a29e">avoided signal</text>
+            <text x="732" y="58" fill="#a8a29e">avoided signal</text>
+          </g>
+
+          <g id="stage-signals">
+            <g class="sig-node" data-x="250" transform="translate(250,50)">
+              <circle class="sig-ring" r="11" fill="none" stroke="#b91c1c" stroke-width="1.5" opacity="0"/>
+              <circle r="4.8" fill="#b91c1c" stroke="#fff" stroke-width="1.5"/>
+            </g>
+            <g class="sig-node" data-x="480" transform="translate(480,38)">
+              <circle class="sig-ring" r="11" fill="none" stroke="#b91c1c" stroke-width="1.5" opacity="0"/>
+              <circle r="4.8" fill="#b91c1c" stroke="#fff" stroke-width="1.5"/>
+            </g>
+            <g class="sig-node" data-x="720" transform="translate(720,54)">
+              <circle class="sig-ring" r="11" fill="none" stroke="#b91c1c" stroke-width="1.5" opacity="0"/>
+              <circle r="4.8" fill="#b91c1c" stroke="#fff" stroke-width="1.5"/>
+            </g>
+            <g class="sig-node" data-x="935" transform="translate(935,42)">
+              <circle class="sig-ring" r="11" fill="none" stroke="#b91c1c" stroke-width="1.5" opacity="0"/>
+              <circle r="4.8" fill="#b91c1c" stroke="#fff" stroke-width="1.5"/>
+            </g>
+          </g>
+
+          <line x1="56" y1="180" x2="1064" y2="180" stroke="#d6d3d1" stroke-width="3" stroke-linecap="round"/>
+          <line id="track-progress" x1="56" y1="180" x2="88" y2="180" stroke="#0f766e" stroke-width="4.2" stroke-linecap="round"/>
+
+          <g id="stage-nodes">
+            <circle class="j-node" data-x="56" cx="56" cy="180" r="4.8" fill="#0f766e" stroke="#fff" stroke-width="1.5"/>
+            <circle class="j-node" data-x="250" cx="250" cy="180" r="4.2" fill="#d6d3d1" stroke="#fff" stroke-width="1.5"/>
+            <circle class="j-node" data-x="480" cx="480" cy="180" r="4.2" fill="#d6d3d1" stroke="#fff" stroke-width="1.5"/>
+            <circle class="j-node" data-x="720" cx="720" cy="180" r="4.2" fill="#d6d3d1" stroke="#fff" stroke-width="1.5"/>
+            <circle class="j-node" data-x="935" cx="935" cy="180" r="4.2" fill="#d6d3d1" stroke="#fff" stroke-width="1.5"/>
+            <circle class="j-node" data-x="1064" cx="1064" cy="180" r="4.8" fill="#d6d3d1" stroke="#fff" stroke-width="1.5"/>
+          </g>
+
+          <ellipse id="runner-shadow" cx="88" cy="181" rx="22" ry="3.6" fill="#1c1917" opacity="0.11"/>
+
+          <g id="runner-rig" transform="translate(88, 128) scale(1.22)">
+            <g id="runner-back" opacity="0.54" stroke="#85bfb6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path id="back-leg-thigh" d="" stroke-width="7.2"/>
+              <path id="back-leg-shin" d="" stroke-width="5.4"/>
+              <path id="back-leg-foot" d="" stroke-width="4.2"/>
+              <path id="back-arm-upper" d="" stroke-width="5.2"/>
+              <path id="back-arm-fore" d="" stroke-width="4.2"/>
+            </g>
+
+            <g id="runner-torso" fill="#0f766e" stroke="#0f766e" stroke-linecap="round" stroke-linejoin="round">
+              <path id="torso-body" d="M -3.5 1 L 3.5 1 L 10.5 -25 L 2 -26 Z"/>
+              <circle id="runner-head" cx="11.2" cy="-35.5" r="6.4" stroke="none"/>
+            </g>
+
+            <g id="runner-front" stroke="#073632" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path id="front-leg-thigh" d="" stroke-width="7.8"/>
+              <path id="front-leg-shin" d="" stroke-width="5.8"/>
+              <path id="front-leg-foot" d="" stroke-width="4.6"/>
+              <path id="front-arm-upper" d="" stroke-width="5.6"/>
+              <path id="front-arm-fore" d="" stroke-width="4.6"/>
+            </g>
+          </g>
+        </svg>
+
+        <div class="runner-telemetry">
+          <span><code>[:RUN]</code> <b id="tel-dist">0 m</b> / 953 m continuous stretch</span>
+          <span><b>0</b> traffic lights · <b>100%</b> car-free</span>
+          <span><b id="tel-avoided">0</b> / 20 nearby signals avoided</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="app-shell" class="shell">
   <aside id="chat-aside" class="chat-aside" aria-label="Coach conversation">
     <div class="chat-panel">
       <header class="chat-header">
         <button type="button" class="icon-btn" id="collapse-btn" title="Collapse or expand chat" aria-expanded="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
         </button>
-        <h1 class="brand-title">
-          <span>repeats</span>
+        <h2 class="brand-title">
+          <span id="brand-home" style="cursor:pointer" title="Back to intro">repeats</span>
           <span id="mode-pill" class="mode-badge">Connecting...</span>
-        </h1>
+        </h2>
         <div class="header-actions">
           <button type="button" class="icon-btn" id="reset-chat" title="New conversation" style="display:none">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
@@ -1882,8 +2199,141 @@ function initResizerAndCollapse() {
   });
 }
 
+function initScrollRunner() {
+  const hero = $('intro-hero');
+  const rig = $('runner-rig');
+  const shadow = $('runner-shadow');
+  const progressLine = $('track-progress');
+  const telDist = $('tel-dist');
+  const telAvoided = $('tel-avoided');
+  const jNodes = Array.from(document.querySelectorAll('#stage-nodes .j-node'));
+  const sigNodes = Array.from(document.querySelectorAll('#stage-signals .sig-node'));
+  if (!hero || !rig) return;
+
+  const setPath = (id, d) => { const el = $(id); if (el) el.setAttribute('d', d); };
+
+  function solveLeg(phase, prefix) {
+    const thighLen = 21.5;
+    const shinLen = 20.5;
+    const footLen = 7.5;
+    const thighAng = 0.08 + 0.74 * Math.cos(phase);
+    const kneeBend = 0.24 + 1.24 * Math.pow(Math.max(0, -Math.sin(phase)), 1.35) + 0.16 * Math.max(0, Math.cos(phase));
+    const shinAng = thighAng - kneeBend;
+    const kx = Math.sin(thighAng) * thighLen;
+    const ky = Math.cos(thighAng) * thighLen;
+    const ax = kx + Math.sin(shinAng) * shinLen;
+    const ay = ky + Math.cos(shinAng) * shinLen;
+    const footAng = shinAng + 1.28;
+    const fx = ax + Math.sin(footAng) * footLen;
+    const fy = ay + Math.cos(footAng) * footLen;
+    setPath(`${prefix}-leg-thigh`, `M 0 0 L ${kx.toFixed(1)} ${ky.toFixed(1)}`);
+    setPath(`${prefix}-leg-shin`, `M ${kx.toFixed(1)} ${ky.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`);
+    setPath(`${prefix}-leg-foot`, `M ${ax.toFixed(1)} ${ay.toFixed(1)} L ${fx.toFixed(1)} ${fy.toFixed(1)}`);
+  }
+
+  function solveArm(phase, prefix) {
+    const sx = 6.2, sy = -22.5;
+    const upperLen = 14.5;
+    const foreLen = 13.0;
+    const upperAng = -0.10 + 0.74 * Math.cos(phase);
+    const elbowBend = 1.35 + 0.35 * Math.cos(phase);
+    const foreAng = upperAng + elbowBend;
+    const ex = sx + Math.sin(upperAng) * upperLen;
+    const ey = sy + Math.cos(upperAng) * upperLen;
+    const hx = ex + Math.sin(foreAng) * foreLen;
+    const hy = ey + Math.cos(foreAng) * foreLen;
+    setPath(`${prefix}-arm-upper`, `M ${sx} ${sy} L ${ex.toFixed(1)} ${ey.toFixed(1)}`);
+    setPath(`${prefix}-arm-fore`, `M ${ex.toFixed(1)} ${ey.toFixed(1)} L ${hx.toFixed(1)} ${hy.toFixed(1)}`);
+  }
+
+  function renderFrame(p) {
+    const clamped = Math.max(0, Math.min(1, p));
+    const startX = 76;
+    const endX = 1036;
+    const x = startX + clamped * (endX - startX);
+    // Stride phase starts in an athletic mid-stride pose and completes 3.5 crisp running cycles across the track.
+    const phi = 0.45 + clamped * 7.0 * Math.PI;
+    const bounce = -Math.abs(Math.sin(phi)) * 5.2;
+    const hipY = 129 + bounce;
+
+    rig.setAttribute('transform', `translate(${x.toFixed(1)}, ${hipY.toFixed(1)}) scale(1.22)`);
+    rig.dataset.x = x.toFixed(1);
+    rig.dataset.progress = clamped.toFixed(3);
+    shadow.setAttribute('cx', x.toFixed(1));
+    shadow.setAttribute('rx', (22 - Math.abs(Math.sin(phi)) * 5).toFixed(1));
+    shadow.setAttribute('opacity', (0.13 - Math.abs(Math.sin(phi)) * 0.045).toFixed(3));
+    progressLine.setAttribute('x2', x.toFixed(1));
+
+    // Opposite arm/leg coupling: front leg & back arm share phase; back leg & front arm share opposite phase.
+    solveLeg(phi, 'front');
+    solveArm(phi + Math.PI, 'front');
+    solveLeg(phi + Math.PI, 'back');
+    solveArm(phi, 'back');
+
+    for (const n of jNodes) {
+      const nx = Number(n.dataset.x);
+      n.setAttribute('fill', x >= nx - 6 ? '#0f766e' : '#d6d3d1');
+    }
+    for (const s of sigNodes) {
+      const sx = Number(s.dataset.x);
+      const dist = Math.abs(x - sx);
+      const ring = s.querySelector('.sig-ring');
+      if (ring) {
+        const proximity = Math.max(0, 1 - dist / 95);
+        ring.setAttribute('opacity', (proximity * 0.65).toFixed(2));
+        ring.setAttribute('r', (8 + (1 - proximity) * 9).toFixed(1));
+      }
+    }
+    if (telDist) telDist.textContent = `${Math.round(clamped * 953)} m`;
+    if (telAvoided) telAvoided.textContent = String(Math.round(clamped * 20));
+  }
+
+  let rafPending = false;
+  function updateOnScroll() {
+    rafPending = false;
+    const travel = Math.max(1, hero.offsetHeight - window.innerHeight);
+    const p = window.scrollY / travel;
+    renderFrame(p);
+  }
+
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  renderFrame(reduced ? 0.35 : 0);
+
+  if (!reduced) {
+    window.addEventListener('scroll', () => {
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(updateOnScroll);
+      }
+    }, { passive: true });
+    window.addEventListener('resize', updateOnScroll, { passive: true });
+  }
+
+  const scrollToApp = () => {
+    const app = $('app-shell');
+    if (app) app.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+  };
+  if ($('intro-launch')) $('intro-launch').onclick = scrollToApp;
+  if ($('intro-skip')) $('intro-skip').onclick = scrollToApp;
+  if ($('brand-home')) $('brand-home').onclick = () => window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+
+  const shell = $('app-shell');
+  if (shell && typeof IntersectionObserver !== 'undefined') {
+    const obs = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setTimeout(() => map.invalidateSize(), 120);
+    }, { threshold: 0.1 });
+    obs.observe(shell);
+  }
+}
+
 async function boot() {
+  initScrollRunner();
   initResizerAndCollapse();
+  const initParams = new URLSearchParams(location.search);
+  if (initParams.get('app') === '1' || initParams.get('q')) {
+    const app = $('app-shell');
+    if (app) app.scrollIntoView({ behavior: 'auto' });
+  }
   const savedKey = sessionStorage.getItem('repeats_gemini_key');
   if (savedKey) $('gemini-key').value = savedKey;
   $('gemini-key').addEventListener('input', () => sessionStorage.setItem('repeats_gemini_key', $('gemini-key').value));
