@@ -105,7 +105,7 @@ const TRACKS_AROUND = `WITH point({latitude: $lat, longitude: $lon}) AS c
 MATCH (t:Track)
 WHERE point.distance(t.loc, c) < $radius
 RETURN t.id AS id, CASE WHEN t.name <> '' THEN t.name ELSE 'Athletics track' END AS name,
-       t.len_m AS len_m, t.surface AS surface, t.lit AS lit, t.closed AS closed,
+       t.len_m AS len_m, t.surface AS surface, t.lit AS lit, t.closed AS is_oval,
        round(point.distance(t.loc, c)) AS from_m,
        round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6) AS lon
 ORDER BY (CASE WHEN t.closed AND t.len_m >= 350 AND t.len_m <= 450 THEN 0 ELSE 1 END), from_m

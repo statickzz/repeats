@@ -27,7 +27,10 @@ import sys
 import time
 from collections import Counter, defaultdict
 
-import osmium
+try:
+    import osmium
+except ImportError:
+    osmium = None
 import relate
 
 from .elevation import fetch_global_elevations, fetch_ign_elevations, in_france
@@ -79,7 +82,7 @@ def cell(lat, lon, size=0.0005):
 
 
 # ------------------------------------------------------------------ 1. parse
-class Parse(osmium.SimpleHandler):
+class Parse(osmium.SimpleHandler if osmium is not None else object):
     def __init__(self):
         super().__init__()
         self.ways, self.coords, self.ntags = [], {}, {}
@@ -157,7 +160,7 @@ class Parse(osmium.SimpleHandler):
             rings = [[(n.lat, n.lon) for n in ring] for ring in a.outer_rings()]
         except Exception:
             return
-        rings = [r for r in rings if len(r) >= 4 and inb(*r[0])]
+        rings = [r for r in rings if len(r) >= 4 and any(inb(*pt) for pt in r)]
         if not rings:
             return
         if kind == "nogo":
@@ -167,6 +170,8 @@ class Parse(osmium.SimpleHandler):
 
 
 def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, float, float] = DEFAULT_BBOX) -> str:
+    if osmium is None:
+        raise RuntimeError("osmium is required to build city graphs; install with `uv pip install -e '.[build]'`")
     global S, W, N, E, T0
     os.environ.setdefault("RELATE_DURABILITY_MODE", "snapshot")
     S, W, N, E = bbox

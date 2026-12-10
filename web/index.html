@@ -772,13 +772,13 @@ const BROWSER_GEMINI_TOOLS = [{
     },
     {
       name: 'plan_session',
-      description: 'Plan a running session (intervals, hills, or long) over the Relate graph.',
+      description: 'Plan a running session (intervals, hills, or long) over the Relate graph. For kind="long" (out-and-back), pass ONE-WAY length_m = total_m / 2 (e.g. 5000 for a 10 km long run).',
       parameters: {
         type: 'OBJECT',
         properties: {
-          where: { type: 'STRING' },
+          where: { type: 'STRING', description: 'Place name in the active zone.' },
           kind: { type: 'STRING', enum: ['intervals', 'hills', 'long'] },
-          length_m: { type: 'INTEGER' },
+          length_m: { type: 'INTEGER', description: 'For intervals: block length (200-3000 m). For long runs (out-and-back): ONE-WAY distance = total_m / 2.' },
           lit_priority: { type: 'BOOLEAN' },
           surface: { type: 'STRING', enum: ['any', 'paved', 'soft'] },
           reps: { type: 'INTEGER' },
@@ -1253,7 +1253,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call find_tracks for tracks, and call plan_session to find routes.`;
 
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
   const toolCalls = [];
@@ -1303,7 +1303,11 @@ async function runBrowserGeminiAgent(prompt, apiKey) {
     browserChatContents.push({ role: 'user', parts: responseParts });
   }
 
-  if (latestPlan && latestTracks.length) latestPlan.tracks = latestTracks;
+  if (!latestPlan && latestTracks.length) {
+    latestPlan = { kind: 'tracks', main: null, options: [], tracks: latestTracks, evidence: [], graph_hops: [], trace: [] };
+  } else if (latestPlan && latestTracks.length) {
+    latestPlan.tracks = latestTracks;
+  }
   return { answer: finalText, toolCalls, plan: latestPlan, memory: browserMemory };
 }
 
@@ -1368,6 +1372,15 @@ function parseBrowserPrompt(text, prevState) {
   if (/\b(buttes|chaumont|villette|paris)\b/.test(low)) { zone = 'paris'; where = 'parc des buttes-chaumont'; }
   else if (/\b(mirail|lormont|cenon|mairie)\b/.test(low)) { zone = 'mirail'; where = /\blormont\b/.test(low) ? 'lormont' : (/\bcenon\b/.test(low) ? 'cenon' : 'parc du mirail'); }
   else if (/\b(chartrons|quinconces|jardin public|bordeaux)\b/.test(low)) { zone = 'centre'; where = /chartrons/.test(low) ? 'chartrons' : (/jardin public/.test(low) ? 'jardin public' : 'quinconces'); }
+  else {
+    const locM = low.match(/\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,30}?)(?:,|\.|;|\b(?:with|without|flat|lit|tonight|and|avec|sans|plat)\b|$)/);
+    if (locM) {
+      const cand = locM[1].trim();
+      if (!/^\d+(?::\d{2})?(?:\s*km|\s*m)?$/.test(cand) && !['night', 'same area', 'the same area'].includes(cand)) {
+        where = cand;
+      }
+    }
+  }
 
   const prefUpdates = [];
   if (/\b(remember|prefer|always|save)\b/.test(low)) {

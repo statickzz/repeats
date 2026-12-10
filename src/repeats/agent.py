@@ -46,8 +46,11 @@ Rules:
 - Always reply in clean, concise English and NEVER use emojis.
 - On the first turn of a session, check `get_runner_profile` so you respect saved preferences (such as preferred surface, night lighting, or avoided spots).
 - Whenever the user states a lasting preference (e.g. "remember I run at night", "I prefer soft trails", "my threshold pace is 4:15/km") or a place to avoid, call `remember_preference` or `avoid_place` immediately so it persists in Relate.
-- When the user asks for athletics tracks or a 400 m oval, call `find_tracks`.
-- When planning a workout (intervals, hills, or long run), compute block length if duration and pace are given (e.g. 4 min at 4:15/km = 941 m), apply saved preferences unless overridden, and call `plan_session`.
+- When the user asks for athletics tracks or a 400 m oval, call `find_tracks`. Note that `is_oval: true` means the track geometry is a closed loop/oval, NOT that the facility is closed to the public.
+- When planning a workout (intervals, hills, or long run):
+  - For intervals, compute block length if duration and pace are given (e.g. 4 min at 4:15/km = 941 m).
+  - For long runs (`kind="long"`), the route is OUT-AND-BACK, so ALWAYS pass `length_m = total_distance_m / 2` (for a "10 km long run", pass `length_m=5000`, NOT `10000`).
+  - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - In your reply, name the chosen spot, cite the key numbers (distance, elevation, car-free %, avoided traffic lights, approach, nearby water/toilets/tram, full workout volume), and briefly explain how the Relate graph connected the context."""
 
@@ -382,7 +385,7 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
         Args:
             where: Place name, street name, or 'lat,lon' in the active city.
             kind: One of 'intervals', 'hills', or 'long'.
-            length_m: Target stretch length in metres (intervals: 200-3000, long one-way: 2000-12000).
+            length_m: Target length in metres. For intervals: single effort block (200-3000). For long runs (out-and-back): ONE-WAY distance = total_m / 2 (e.g. pass 5000 for a 10 km round-trip long run).
             lit_priority: Prioritize lit segments for night/evening runs.
             surface: Preferred surface: 'any', 'paved', or 'soft'.
             reps: Optional number of repetitions (e.g. 4 for 4x4 min, 6 for hill repeats; 0 for default).
@@ -452,9 +455,12 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
 
     plan = captured["plan"]
     if plan is None:
-        fallback = await _run_local_fallback(store, prompt, parsed, session_id, default_where, memory)
-        plan = fallback["plan"]
-    if captured["tracks"] and plan is not None:
+        if captured["tracks"]:
+            plan = {"kind": "tracks", "main": None, "options": [], "tracks": captured["tracks"], "evidence": [], "graph_hops": [], "trace": []}
+        elif not captured["tool_calls"]:
+            fallback = await _run_local_fallback(store, prompt, parsed, session_id, default_where, memory)
+            plan = fallback["plan"]
+    elif captured["tracks"]:
         plan["tracks"] = captured["tracks"]
 
     return {

@@ -78,7 +78,10 @@ TOOLS = [
             "properties": {
                 "where": WHERE,
                 "kind": {"type": "string", "enum": ["intervals", "hills", "long"]},
-                "length_m": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 900},
+                "length_m": {
+                    "type": "integer", "minimum": 200, "maximum": 12000, "default": 900,
+                    "description": "Block length for intervals (200-3000 m), or ONE-WAY distance = total_m / 2 for out-and-back long runs (e.g. 5000 for 10 km).",
+                },
                 "duration_s": {"type": "integer", "minimum": 30, "maximum": 1200},
                 "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600},
                 "lit_priority": {"type": "boolean", "default": False},
@@ -96,7 +99,10 @@ TOOLS = [
             "properties": {
                 "where": WHERE,
                 "kind": {"type": "string", "enum": ["intervals", "hills", "long"], "default": "intervals"},
-                "length_m": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 900},
+                "length_m": {
+                    "type": "integer", "minimum": 200, "maximum": 12000, "default": 900,
+                    "description": "Block length for intervals (200-3000 m), or ONE-WAY distance = total_m / 2 for out-and-back long runs (e.g. 5000 for 10 km).",
+                },
                 "lit_priority": {"type": "boolean", "default": False},
                 "surface": SURFACE,
                 "output_path": {"type": "string"},

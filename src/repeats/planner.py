@@ -148,7 +148,7 @@ WHERE point.distance(t.loc, c) < $radius
 OPTIONAL MATCH (t)-[:AT]->(j:Junction)-[:IN_PLACE]->(p:Place)
 WITH t, round(point.distance(t.loc, c)) AS from_m, collect(DISTINCT p.name)[0] AS place
 RETURN t.id AS id, CASE WHEN t.name <> '' THEN t.name ELSE coalesce(place, 'Athletics track') END AS name,
-       t.len AS len_m, t.surface AS surface, t.lit AS lit, t.closed AS closed, t.access AS access,
+       t.len AS len_m, t.surface AS surface, t.lit AS lit, t.closed AS is_oval, t.access AS access,
        from_m, round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6) AS lon
 ORDER BY (CASE WHEN t.closed AND t.len >= 350 AND t.len <= 450 THEN 0 ELSE 1 END), from_m
 LIMIT $limit"""
