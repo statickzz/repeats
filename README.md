@@ -84,7 +84,7 @@ Example MCP config for **Claude Desktop / Cursor / Claude Code**:
 }
 ```
 
-**9 vetted MCP tools:** `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`.
+**11 vetted MCP tools:** `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`.
 
 Why vetted tools instead of raw Cypher? In our benchmark against Relate's built-in `read_cypher` MCP tool, an open query returned **100,000 rows (1.6 MB of text)** uncapped with no time bound. Wrapping vetted Cypher keeps every tool response under a few kilobytes and well under a second.
 
@@ -100,7 +100,7 @@ You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 39 tests (Paris, Bordeaux, memory, ADK tools, slices, Relate assumptions)
+.venv/bin/python -m pytest -q    # 42 tests (39 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
 ```
 
 ## How It Uses Relate

@@ -3,7 +3,7 @@
 Examples
   repeats session "parc du mirail" --kind hills
   repeats stretch "quinconces" --length 900 --gpx stretch.gpx
-  repeats coach "4x4 min a 4:15/km ce soir vers les quais de Bordeaux"
+  repeats coach "4x4 min at 4:15/km tonight near Champ de Mars"
   repeats ui --port 8766
   repeats serve
 """
@@ -33,6 +33,7 @@ def main(argv=None):
     p_coach.add_argument("prompt", help="workout request in French or English")
     p_coach.add_argument("--model", default="gemini-3.5-flash-lite")
     p_coach.add_argument("--gpx", help="write the chosen segment as a GPX file")
+    p_coach.add_argument("--memory", help="path to runner memory Relate store (.rl)")
 
     p = sub.add_parser("place", help="resolve a place or street name")
     p.add_argument("query")
@@ -62,7 +63,18 @@ def main(argv=None):
             store = "data/paris.rl"
         return run_server(store, host=a.host, port=a.port)
     if a.cmd == "coach":
-        res = asyncio.run(ask_coach(a.store, a.prompt, model=a.model))
+        from .cities import discover_cities
+
+        cities, cid = discover_cities(a.store)
+        meta = cities[cid]
+        kwargs = {
+            "model": a.model,
+            "city_name": meta["name"],
+            "default_where": meta["default_where"],
+        }
+        if a.memory:
+            kwargs["memory_store"] = a.memory
+        res = asyncio.run(ask_coach(meta["store"], a.prompt, **kwargs))
         main_part = (res.get("plan") or {}).get("main")
         if a.gpx and main_part and main_part.get("line"):
             with open(a.gpx, "w", encoding="utf-8") as f:

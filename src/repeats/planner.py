@@ -6,9 +6,11 @@ Two rules keep every query fast in Relate on large city graphs (100k-250k nodes)
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 import unicodedata
+from xml.sax.saxutils import escape as xml_escape
 
 import relate
 
@@ -244,6 +246,57 @@ def _distinct(rows, n):
     return kept
 
 
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    rlat1, rlat2 = math.radians(lat1), math.radians(lat2)
+    dlat = rlat2 - rlat1
+    dlon = math.radians(lon2 - lon1)
+    a = math.sin(dlat / 2) ** 2 + math.cos(rlat1) * math.cos(rlat2) * math.sin(dlon / 2) ** 2
+    return 6371000.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _matches_avoided(item: dict, avoided: list[str] | None,
+                     avoided_coords: list[tuple[float, float]] | None = None) -> bool:
+    if not avoided and not avoided_coords:
+        return False
+    if avoided:
+        haystack = " ".join(
+            [
+                " ".join(item.get("along") or []),
+                str((item.get("start") or {}).get("place") or ""),
+                str((item.get("end") or {}).get("place") or ""),
+            ]
+        )
+        hay_norm = " ".join(_norm_tokens(haystack))
+        if hay_norm:
+            for spot in avoided:
+                needle = " ".join(_norm_tokens(spot))
+                if needle and needle in hay_norm:
+                    return True
+    if avoided_coords:
+        pts: list[tuple[float, float]] = []
+        for ep in (item.get("start"), item.get("end")):
+            if ep and ep.get("lat") is not None and ep.get("lon") is not None:
+                pts.append((float(ep["lat"]), float(ep["lon"])))
+        line = item.get("line") or []
+        if line:
+            step = max(1, len(line) // 10)
+            for pt in line[::step]:
+                pts.append((float(pt[0]), float(pt[1])))
+        for alat, alon in avoided_coords:
+            if any(_haversine_m(lat, lon, alat, alon) < 160.0 for lat, lon in pts):
+                return True
+    return False
+
+
+def _filter_avoided(items: list[dict], avoided: list[str] | None,
+                    avoided_coords: list[tuple[float, float]] | None = None) -> tuple[list[dict], int]:
+    if (not avoided and not avoided_coords) or not items:
+        return items, 0
+    kept = [it for it in items if not _matches_avoided(it, avoided, avoided_coords)]
+    excluded = len(items) - len(kept)
+    return (kept if kept else items), (excluded if kept else 0)
+
+
 def _build_profile(eles: list[float] | None, seg_lens: list[float] | None) -> list[list[float]]:
     if not eles or not seg_lens or len(eles) != len(seg_lens) + 1:
         return []
@@ -280,6 +333,21 @@ class Planner:
                 "ms": round((time.perf_counter() - t0) * 1000, 1),
             })
         return rows
+
+    def _resolve_avoided_coords(self, avoided: list[str] | None) -> list[tuple[float, float]]:
+        if not avoided:
+            return []
+        coords = []
+        for spot in avoided:
+            hits = self.find_place(spot)
+            if not hits:
+                continue
+            top = hits[0]
+            q_core = [w for w in _norm_tokens(spot) if w not in GENERIC] or _norm_tokens(spot)
+            c_set = set(_norm_tokens(top["name"]))
+            if q_core and all(w in c_set for w in q_core):
+                coords.append((float(top["lat"]), float(top["lon"])))
+        return coords
 
     def find_place(self, text: str) -> list[dict]:
         """Named places and streets matching free text, reranked for lexical accuracy."""
@@ -351,7 +419,8 @@ class Planner:
         return out
 
     def stretches(self, lat, lon, length=900, radius=1000, n=3, geometry=False,
-                  lit_priority: bool = False, surface: str = "any") -> list[dict]:
+                  lit_priority: bool = False, surface: str = "any",
+                  avoided: list[str] | None = None) -> list[dict]:
         """Uninterrupted stretches of about `length` metres, flattest and most car-free first.
 
         Prefers straight stretches (crow-flies >= 0.6 * L); falls back to sinuous park paths
@@ -387,16 +456,20 @@ class Planner:
 
         rows.sort(key=score)
         drop = {"ids", "eles", "seg_lens"}
-        return [
+        pool_n = max(n + 5, 10) if avoided else n
+        described = [
             {
                 **{k: v for k, v in r.items() if k not in drop},
                 **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
                 "ids": r["ids"],
             }
-            for r in _distinct(rows, n)
+            for r in _distinct(rows, pool_n)
         ]
+        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        return filtered[:n]
 
-    def hills(self, lat=None, lon=None, radius=1500, place=None, n=5, min_m=150, max_m=400, geometry=False):
+    def hills(self, lat=None, lon=None, radius=1500, place=None, n=5, min_m=150, max_m=400,
+              geometry=False, avoided: list[str] | None = None):
         """Uninterrupted climbs for hill repeats, biggest gain first, around a point or inside a place."""
         if place:
             rows = self._q(
@@ -411,16 +484,20 @@ class Planner:
                 title="Uninterrupted climbs within 1.5 km via [:RUN]",
             )
         drop = {"ids", "eles", "seg_lens"}
-        return [
+        pool_n = max(n + 5, 10) if avoided else n
+        described = [
             {
                 **{k: v for k, v in r.items() if k not in drop},
                 **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
                 "ids": r["ids"],
             }
-            for r in _distinct(rows, n)
+            for r in _distinct(rows, pool_n)
         ]
+        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        return filtered[:n]
 
-    def long_route(self, lat, lon, one_way_m=5000, geometry=False) -> dict | None:
+    def long_route(self, lat, lon, one_way_m=5000, geometry=False,
+                   avoided: list[str] | None = None) -> dict | None:
         """A one-way route of about `one_way_m` metres that never meets a traffic light."""
         entry = self._q(ENTRY, {"lat": lat, "lon": lon}, title="Find largest nearby uninterrupted block")
         if not entry:
@@ -447,15 +524,20 @@ class Planner:
             )
         if not rows:
             return None
-        r = rows[0]
         drop = {"ids", "eles", "seg_lens"}
-        return {
-            **{k: v for k, v in r.items() if k not in drop},
-            "round_trip_m": 2 * r["metres"],
-            "per_km": round(r["interruptions"] * 1000 / r["metres"], 1),
-            **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
-            "ids": r["ids"],
-        }
+        pool = rows if avoided else rows[:1]
+        described = [
+            {
+                **{k: v for k, v in r.items() if k not in drop},
+                "round_trip_m": 2 * r["metres"],
+                "per_km": round(r["interruptions"] * 1000 / r["metres"], 1),
+                **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
+                "ids": r["ids"],
+            }
+            for r in pool
+        ]
+        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        return filtered[0]
 
     def tracks(self, lat: float, lon: float, radius: int = 2500, n: int = 5) -> list[dict]:
         """Nearby athletics tracks (excluding private access), preferring standard 400 m ovals."""
@@ -526,7 +608,7 @@ class Planner:
 
     def session(self, where, kind="intervals", length=900, geometry=False,
                 lit_priority: bool = False, surface: str = "any", include_trace: bool = False,
-                reps: int | None = None) -> dict:
+                reps: int | None = None, avoided: list[str] | None = None) -> dict:
         """Plan one session from a place name or a coordinate, and say which relationships led there."""
         self._trace = [] if include_trace else None
         try:
@@ -537,8 +619,8 @@ class Planner:
             plan = {"kind": kind, "from": {"lat": lat, "lon": lon}, "main": None}
             if kind == "hills":
                 found = []
-                if loc.get("park"):
-                    found = self.hills(place=loc["park"]["id"], n=3, geometry=geometry)
+                if loc.get("park") and not _matches_avoided({"start": {"place": loc["park"]["name"]}}, avoided):
+                    found = self.hills(place=loc["park"]["id"], n=3, geometry=geometry, avoided=avoided)
                     if found:
                         evidence.append(
                             f"{len(found)} climb(s) inside {loc['park']['name']} (IN_PLACE), "
@@ -546,13 +628,16 @@ class Planner:
                         )
                         hops.append({"rel": "IN_PLACE + RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
                 if not found:
-                    found = self.hills(lat, lon, n=3, geometry=geometry)
+                    found = self.hills(lat, lon, n=3, geometry=geometry, avoided=avoided)
                     if found:
                         evidence.append(f"{len(found)} climb(s) within 1.5 km with no crossings (RUN)")
                         hops.append({"rel": "RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
                 plan["options"] = found
             elif kind == "long":
-                route = self.long_route(lat, lon, one_way_m=length if length > 1500 else 5000, geometry=geometry)
+                route = self.long_route(
+                    lat, lon, one_way_m=length if length > 1500 else 5000,
+                    geometry=geometry, avoided=avoided,
+                )
                 plan["options"] = [route] if route else []
                 if route:
                     evidence.append(
@@ -563,7 +648,7 @@ class Planner:
             else:
                 found = self.stretches(
                     lat, lon, length=length, n=3, geometry=geometry,
-                    lit_priority=lit_priority, surface=surface,
+                    lit_priority=lit_priority, surface=surface, avoided=avoided,
                 )
                 plan["options"] = found
                 if found:
@@ -638,9 +723,8 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
         return summary
 
     n_reps = reps if reps and 1 <= reps <= 20 else (6 if kind == "hills" else 4)
-    total_m = 2 * app_m + n_reps * main_m
     if kind == "hills":
-        # Each hill repeat climbs up then jogs back down.
+        # Each hill repeat climbs up then jogs back down, ending cleanly at main_line[0].
         total_m = 2 * app_m + n_reps * 2 * main_m
         summary = {
             "warmup_m": app_m,
@@ -651,19 +735,31 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
             "total_m": total_m,
             "label": f"{n_reps} x {main_m} m hill repeats (+{round(n_reps * float(main.get('gain', 0)))} m gain)",
         }
-    else:
-        summary = {
-            "warmup_m": app_m,
-            "reps": n_reps,
-            "effort_block_m": main_m,
-            "cooldown_m": app_m,
-            "total_m": total_m,
-            "label": f"{n_reps} x {main_m} m flat intervals",
-        }
+        if geometry and main_line:
+            body = []
+            for _ in range(n_reps):
+                body.extend(main_line)
+                body.extend(main_line[::-1])
+            summary["full_line"] = app_line + body + app_line[::-1]
+        return summary
+
+    # Odd interval counts finish at main_line[-1]; add a jog-back so the track stays continuous to app_line[::-1].
+    return_jog_m = main_m if n_reps % 2 == 1 else 0
+    total_m = 2 * app_m + n_reps * main_m + return_jog_m
+    summary = {
+        "warmup_m": app_m,
+        "reps": n_reps,
+        "effort_block_m": main_m,
+        "cooldown_m": app_m + return_jog_m,
+        "total_m": total_m,
+        "label": f"{n_reps} x {main_m} m flat intervals",
+    }
     if geometry and main_line:
         body = []
         for i in range(n_reps):
             body.extend(main_line if i % 2 == 0 else main_line[::-1])
+        if n_reps % 2 == 1:
+            body.extend(main_line[::-1])
         summary["full_line"] = app_line + body + app_line[::-1]
     return summary
 
@@ -671,7 +767,8 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
 def to_gpx(line: list[list[float]], name: str = "repeats") -> str:
     """A GPX track a watch or phone app can import."""
     pts = "".join(f'<trkpt lat="{la:.6f}" lon="{lo:.6f}"/>' for la, lo in line)
+    safe_name = xml_escape(str(name))
     return (
         '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="repeats" '
-        f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{name}</name><trkseg>{pts}</trkseg></trk></gpx>'
+        f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{safe_name}</name><trkseg>{pts}</trkseg></trk></gpx>'
     )

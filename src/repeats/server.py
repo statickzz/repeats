@@ -86,13 +86,22 @@ def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlett
                 status_code=400,
             )
         kind = q.get("kind", "intervals")
-        length = int(q.get("length", 5000 if kind == "long" else 900))
+        if kind not in ("intervals", "hills", "long"):
+            return JSONResponse({"error": f"Invalid kind {kind!r}; expected intervals, hills, or long"}, status_code=400)
+        raw_len = q.get("length")
+        try:
+            length = int(raw_len) if raw_len is not None else (5000 if kind == "long" else 900)
+        except ValueError:
+            return JSONResponse({"error": f"Invalid length {raw_len!r}; expected an integer in metres"}, status_code=400)
+        if not (150 <= length <= 15000):
+            return JSONResponse({"error": "length must be between 150 and 15000 metres"}, status_code=400)
         lit_priority = q.get("lit", "false").lower() in ("1", "true", "yes")
         surface = q.get("surface", "any")
+        avoided = [a["name"] for a in memory.get_profile().get("avoided", [])]
         try:
             plan = await workers[cid].arun(lambda pl: pl.session(
                 where, kind=kind, length=length, geometry=True,
-                lit_priority=lit_priority, surface=surface, include_trace=True,
+                lit_priority=lit_priority, surface=surface, include_trace=True, avoided=avoided,
             ))
             plan["city"] = cid
             return JSONResponse(plan)

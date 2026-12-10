@@ -45,7 +45,7 @@ Rules:
 - Always call the provided graph tools before answering. Never invent street names, distances, or elevation numbers.
 - Always reply in clean, concise English and NEVER use emojis.
 - On the first turn of a session, check `get_runner_profile` so you respect saved preferences (such as preferred surface, night lighting, or avoided spots).
-- Whenever the user states a lasting preference (e.g. "remember I run at night", "I prefer soft trails", "my threshold pace is 4:15/km") or a place to avoid, call `remember_preference` or `avoid_place` immediately so it persists in Relate.
+- Whenever the user states a lasting preference, call `remember_preference` using ONLY canonical keys: `lit_priority` ("true"/"false"), `surface` ("soft"/"paved"/"any"), `target_pace` (e.g. "4:15/km"), or `home_area`. For places to avoid, call `avoid_place`.
 - When the user asks for athletics tracks or a 400 m oval, call `find_tracks`. Note that `is_oval: true` means the track geometry is a closed loop/oval, NOT that the facility is closed to the public.
 - When planning a workout (intervals, hills, or long run):
   - For intervals, compute block length if duration and pace are given (e.g. 4 min at 4:15/km = 941 m).
@@ -186,7 +186,7 @@ def _extract_preference_updates(prompt: str) -> list[tuple[str, str]]:
     return updates
 
 
-def _format_local_answer(prompt: str, parsed: dict, plan: dict,
+def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
                          saved_updates: list[tuple[str, str]] | None = None,
                          tracks: list[dict] | None = None) -> str:
     parts = []
@@ -196,6 +196,7 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict,
     if tracks:
         top_t = ", ".join(f"{t['name']} ({t['len_m']} m, {int(t['from_m'])} m away)" for t in tracks[:3])
         parts.append(f"Nearby athletics tracks: {top_t}.")
+    plan = plan or {}
     main = plan.get("main")
     if not main:
         if parts:
@@ -280,6 +281,7 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
         tool_calls.append({"name": "remember_preference", "args": {"key": k, "value": v}})
 
     def _query(pl):
+        avoided_names = [a["name"] for a in memory.get_profile().get("avoided", [])]
         try:
             plan = pl.session(
                 parsed["where"],
@@ -290,6 +292,7 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
                 surface=parsed["surface"],
                 include_trace=True,
                 reps=parsed.get("reps"),
+                avoided=avoided_names,
             )
             used_where = parsed["where"]
         except LookupError:
@@ -303,6 +306,7 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
                 surface=parsed["surface"],
                 include_trace=True,
                 reps=parsed.get("reps"),
+                avoided=avoided_names,
             )
         tracks = []
         if parsed.get("wants_tracks"):
@@ -350,9 +354,13 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
         return prof
 
     def remember_preference(key: str, value: str, note: str = "") -> dict:
-        """Persist a runner preference in the Relate memory graph (e.g. surface='soft', lit_priority='true', target_pace='4:15/km')."""
+        """Persist a runner preference in the Relate memory graph.
+
+        Use canonical keys: 'lit_priority' ('true'/'false'), 'surface' ('soft'/'paved'/'any'),
+        'target_pace' (e.g. '4:15/km'), or 'home_area'.
+        """
         res = memory.set_preference(key, value, note=note)
-        captured["tool_calls"].append({"name": "remember_preference", "args": {"key": key, "value": value}})
+        captured["tool_calls"].append({"name": "remember_preference", "args": {"key": res["key"], "value": value}})
         return res
 
     def avoid_place(name: str, reason: str = "") -> dict:
@@ -368,12 +376,16 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
         return res
 
     def find_tracks(where: str, radius_m: int = 2500) -> dict:
-        """Find nearby athletics tracks (length, surface, lighting) around a place or 'lat,lon'."""
+        """Find nearby athletics tracks (length, surface, lighting, is_oval) around a place or 'lat,lon'."""
         def _op(pl):
             loc = pl.locate(where)
             return {"resolved": loc["evidence"], "tracks": pl.tracks(loc["lat"], loc["lon"], radius=int(radius_m))}
 
-        res = worker.run(_op)
+        try:
+            res = worker.run(_op)
+        except LookupError as exc:
+            captured["tool_calls"].append({"name": "find_tracks", "args": {"where": where, "radius_m": int(radius_m)}})
+            return {"error": str(exc), "hint": "Call find_place first to resolve a valid place name in this city."}
         captured["tracks"] = res["tracks"]
         captured["tool_calls"].append({"name": "find_tracks", "args": {"where": where, "radius_m": int(radius_m)}})
         return res
@@ -390,11 +402,16 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
             surface: Preferred surface: 'any', 'paved', or 'soft'.
             reps: Optional number of repetitions (e.g. 4 for 4x4 min, 6 for hill repeats; 0 for default).
         """
-        full = worker.run(lambda pl: pl.session(
-            where, kind=kind, length=int(length_m), geometry=True,
-            lit_priority=bool(lit_priority), surface=surface, include_trace=True,
-            reps=int(reps) if reps > 0 else None,
-        ))
+        avoided_names = [a["name"] for a in memory.get_profile().get("avoided", [])]
+        try:
+            full = worker.run(lambda pl: pl.session(
+                where, kind=kind, length=int(length_m), geometry=True,
+                lit_priority=bool(lit_priority), surface=surface, include_trace=True,
+                reps=int(reps) if reps > 0 else None, avoided=avoided_names,
+            ))
+        except LookupError as exc:
+            captured["tool_calls"].append({"name": "plan_session", "args": {"where": where, "kind": kind, "length_m": int(length_m)}})
+            return {"error": str(exc), "hint": "Call find_place first to resolve a valid place or street name in this city."}
         captured["plan"] = full
         captured["tool_calls"].append({
             "name": "plan_session",
@@ -463,11 +480,20 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
     elif captured["tracks"]:
         plan["tracks"] = captured["tracks"]
 
+    answer = "\n".join(answer_parts).strip()
+    if not answer:
+        if plan is not None:
+            answer = _format_local_answer(prompt, parsed, plan, tracks=captured["tracks"])
+        elif captured["tool_calls"]:
+            names = ", ".join(t["name"] for t in captured["tool_calls"])
+            answer = f"Updated via {names}."
+        else:
+            answer = "No matching workout found."
     return {
         "session_id": session_id,
         "mode": "gemini-adk",
         "model": model,
-        "answer": "\n".join(answer_parts).strip() or _format_local_answer(prompt, parsed, plan),
+        "answer": answer,
         "tool_calls": captured["tool_calls"],
         "plan": plan,
         "parsed": parsed,

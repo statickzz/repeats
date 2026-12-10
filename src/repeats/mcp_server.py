@@ -86,6 +86,7 @@ TOOLS = [
                 "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600},
                 "lit_priority": {"type": "boolean", "default": False},
                 "surface": SURFACE,
+                "reps": {"type": "integer", "minimum": 1, "maximum": 20},
             },
             "required": ["where", "kind"],
         },
@@ -117,7 +118,7 @@ TOOLS = [
     },
     {
         "name": "remember_preference",
-        "description": "Store a runner preference (e.g. surface='soft', lit_priority='true', target_pace='4:15/km') in persistent Relate graph memory.",
+        "description": "Store a runner preference in persistent Relate graph memory (canonical keys: lit_priority, surface, target_pace, home_area).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -126,6 +127,33 @@ TOOLS = [
                 "note": {"type": "string", "default": ""},
             },
             "required": ["key", "value"],
+        },
+    },
+    {
+        "name": "avoid_place",
+        "description": "Record a place or park the runner wants to avoid in persistent Relate graph memory; future route searches exclude it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "reason": {"type": "string", "default": ""},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "save_workout",
+        "description": "Log a planned or completed workout into persistent Relate graph memory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string", "default": "Paris"},
+                "where": WHERE,
+                "kind": {"type": "string", "enum": ["intervals", "hills", "long"]},
+                "length_m": {"type": "integer", "minimum": 100, "maximum": 50000},
+                "summary": {"type": "string"},
+            },
+            "required": ["where", "kind", "length_m", "summary"],
         },
     },
 ]
@@ -184,12 +212,16 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
         }
     if name == "plan_session":
         length = _resolve_length(args, 900)
+        avoided = [a["name"] for a in memory.get_profile().get("avoided", [])] if memory else []
+        reps = int(args["reps"]) if args.get("reps") else None
         return planner.session(
             args["where"],
             kind=args["kind"],
             length=length,
             lit_priority=bool(args.get("lit_priority", False)),
             surface=str(args.get("surface", "any")),
+            reps=reps,
+            avoided=avoided,
         )
     if name == "export_gpx":
         kind = args.get("kind", "intervals")
@@ -225,12 +257,30 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
         if not memory:
             raise RuntimeError("runner memory store is not attached")
         return memory.set_preference(args["key"], args["value"], note=str(args.get("note", "")))
+    if name == "avoid_place":
+        if not memory:
+            raise RuntimeError("runner memory store is not attached")
+        return memory.avoid_spot(args["name"], reason=str(args.get("reason", "")))
+    if name == "save_workout":
+        if not memory:
+            raise RuntimeError("runner memory store is not attached")
+        return memory.log_workout(
+            city=str(args.get("city", "Paris")),
+            place=args["where"],
+            kind=args["kind"],
+            length_m=int(args["length_m"]),
+            summary=args["summary"],
+        )
     raise KeyError(name)
 
 
 def main(argv=None):
-    argv = argv or sys.argv[1:]
-    planner = Planner(argv[0])
+    from pathlib import Path
+
+    argv = argv if argv is not None else sys.argv[1:]
+    default_store = "data/paris.rl" if Path("data/paris.rl").exists() else "data/bordeaux.rl"
+    store_path = argv[0] if len(argv) >= 1 else default_store
+    planner = Planner(store_path)
     memory_path = argv[1] if len(argv) > 1 else DEFAULT_MEMORY_STORE
     memory = RunnerMemory(memory_path)
     try:

@@ -209,13 +209,13 @@ function buildWorkoutSummary(kind, main, reps) {
     };
   }
   const nReps = reps && reps >= 1 && reps <= 20 ? reps : (kind === 'hills' ? 6 : 4);
-  const body = [];
-  if (line.length) {
-    for (let i = 0; i < nReps; i++) {
-      body.push(...(i % 2 === 0 ? line : line.slice().reverse()));
-    }
-  }
   if (kind === 'hills') {
+    const body = [];
+    if (line.length) {
+      for (let i = 0; i < nReps; i++) {
+        body.push(...line, ...line.slice().reverse());
+      }
+    }
     return {
       reps: nReps,
       effort_block_m: mainM,
@@ -225,10 +225,18 @@ function buildWorkoutSummary(kind, main, reps) {
       full_line: body,
     };
   }
+  const body = [];
+  if (line.length) {
+    for (let i = 0; i < nReps; i++) {
+      body.push(...(i % 2 === 0 ? line : line.slice().reverse()));
+    }
+    if (nReps % 2 === 1) body.push(...line.slice().reverse());
+  }
+  const returnJogM = nReps % 2 === 1 ? mainM : 0;
   return {
     reps: nReps,
     effort_block_m: mainM,
-    total_m: nReps * mainM,
+    total_m: nReps * mainM + returnJogM,
     label: `${nReps} x ${mainM} m flat intervals`,
     full_line: body,
   };
@@ -267,8 +275,25 @@ function getRunnerProfile() {
   return { runner_id: 'default', preferences: prefMap, preference_details: prefs, avoided, recent_workouts: workouts };
 }
 
+const PREF_ALIASES = {
+  night_lit_priority: 'lit_priority',
+  night_priority: 'lit_priority',
+  night_running: 'lit_priority',
+  night: 'lit_priority',
+  lit: 'lit_priority',
+  lighting: 'lit_priority',
+  lit_paths: 'lit_priority',
+  preferred_surface: 'surface',
+  ground: 'surface',
+  terrain: 'surface',
+  pace: 'target_pace',
+  threshold_pace: 'target_pace',
+  interval_pace: 'target_pace',
+};
+
 function setPreference(key, value, note = '') {
-  const k = String(key).trim().toLowerCase();
+  const raw = String(key).trim().toLowerCase().replace(/[-\s]+/g, '_');
+  const k = PREF_ALIASES[raw] || raw;
   const v = String(value).trim();
   run("MERGE (:Runner {id: 'default'})");
   run(
@@ -367,8 +392,35 @@ function findPlaces(where) {
   return { query, rows: ranked.slice(0, 6), ms: res.ms };
 }
 
+function normStr(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function matchesAvoided(text, avoidedNames) {
+  if (!avoidedNames || !avoidedNames.length) return false;
+  const hay = normStr(text);
+  if (!hay) return false;
+  return avoidedNames.some((spot) => {
+    const needle = normStr(spot);
+    return needle && hay.includes(needle);
+  });
+}
+
+function filterAvoidedRows(rows, avoidedNames) {
+  if (!avoidedNames || !avoidedNames.length || rows.length <= 1) return rows;
+  const kept = rows.filter((r) => {
+    const sample = (r.ids || []).filter((_, i) => i % Math.max(1, Math.floor((r.ids || []).length / 10)) === 0);
+    if (!sample.length) return true;
+    const pl = run('UNWIND $ids AS id MATCH (j:Junction {id: id})-[:IN_PLACE]->(p:Place) RETURN collect(DISTINCT p.name) AS names', { ids: sample }).rows;
+    const names = (pl[0] && pl[0].names) || [];
+    return !matchesAvoided(names.join(' '), avoidedNames);
+  });
+  return kept.length ? kept : rows;
+}
+
 function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wants_tracks }) {
   const evidence = [], hops = [], trace = [];
+  const avoidedNames = (getRunnerProfile().avoided || []).map((a) => a.name).filter(Boolean);
   let place = null;
 
   if (where && (lat == null || lon == null)) {
@@ -391,10 +443,10 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
 
   let rows = [];
   if (kind === 'hills') {
-    if (place) {
+    if (place && !matchesAvoided(place.name, avoidedNames)) {
       const res = run(HILLS_IN_PLACE, { place: place.id });
       trace.push({ title: `Climbs inside ${place.name}`, cypher: HILLS_IN_PLACE, ms: res.ms });
-      rows = distinct(res.rows, 3);
+      rows = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
       if (rows.length) {
         evidence.push(`${rows.length} climb(s) inside ${place.name} (IN_PLACE), every hop >= 3% (RUN)`);
         hops.push({ rel: 'IN_PLACE + RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
@@ -403,7 +455,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     if (!rows.length) {
       const res = run(HILLS_AROUND, { lat, lon });
       trace.push({ title: 'Climbs within 1.5 km', cypher: HILLS_AROUND, ms: res.ms });
-      rows = distinct(res.rows, 3);
+      rows = filterAvoidedRows(distinct(res.rows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
       if (rows.length) {
         evidence.push(`${rows.length} climb(s) within 1.5 km with no crossings (RUN)`);
         hops.push({ rel: 'RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
@@ -440,7 +492,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       return s;
     };
     allRows.sort((a, b) => score(a) - score(b));
-    rows = distinct(allRows, 3);
+    rows = filterAvoidedRows(distinct(allRows, avoidedNames.length ? 8 : 3), avoidedNames).slice(0, 3);
     if (rows.length) {
       evidence.push(`${rows[0].metres} m uninterrupted stretch with zero crossings or traffic lights (SHORTEST 1 RUN)`);
       hops.push({ rel: 'SHORTEST 1 RUN', node: `${rows[0].metres} m flat`, label: 'stretch' });

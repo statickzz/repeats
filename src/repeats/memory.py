@@ -22,6 +22,27 @@ T = TypeVar("T")
 _STOP = object()
 DEFAULT_MEMORY_STORE = "data/runner_memory.rl"
 
+PREFERENCE_ALIASES = {
+    "night_lit_priority": "lit_priority",
+    "night_priority": "lit_priority",
+    "night_running": "lit_priority",
+    "night": "lit_priority",
+    "lit": "lit_priority",
+    "lighting": "lit_priority",
+    "lit_paths": "lit_priority",
+    "preferred_surface": "surface",
+    "ground": "surface",
+    "terrain": "surface",
+    "pace": "target_pace",
+    "threshold_pace": "target_pace",
+    "interval_pace": "target_pace",
+}
+
+
+def canonical_preference_key(key: str) -> str:
+    raw = key.strip().lower().replace("-", "_").replace(" ", "_")
+    return PREFERENCE_ALIASES.get(raw, raw)
+
 
 class RunnerMemory:
     def __init__(self, store_path: str = DEFAULT_MEMORY_STORE):
@@ -110,7 +131,7 @@ class RunnerMemory:
         return self._run(_op)
 
     def set_preference(self, key: str, value: str, note: str = "", runner_id: str = "default") -> dict:
-        clean_key = key.strip().lower()
+        clean_key = canonical_preference_key(key)
         clean_val = str(value).strip()
         ts = int(time.time())
 

@@ -69,8 +69,9 @@ def test_paris_tracks_and_warm_store_speed():
 def test_runner_memory_persists_across_reopen(tmp_path):
     mem_path = str(tmp_path / "runner.rl")
     m1 = RunnerMemory(mem_path)
-    m1.set_preference("surface", "soft", "prefers park paths")
-    m1.set_preference("lit_priority", "true", "runs after work")
+    m1.set_preference("preferred_surface", "soft", "prefers park paths")
+    m1.set_preference("night_lit_priority", "true", "runs after work")
+    m1.set_preference("pace", "4:15/km", "threshold")
     m1.avoid_spot("Tunnel Concorde", "heavy traffic")
     m1.log_workout("Paris", "Parc des Buttes-Chaumont", "hills", 289, "6 x 289 m")
     m1.close()
@@ -78,7 +79,7 @@ def test_runner_memory_persists_across_reopen(tmp_path):
     m2 = RunnerMemory(mem_path)
     try:
         prof = m2.get_profile()
-        assert prof["preferences"] == {"lit_priority": "true", "surface": "soft"}
+        assert prof["preferences"] == {"lit_priority": "true", "surface": "soft", "target_pace": "4:15/km"}
         assert prof["avoided"][0]["name"] == "Tunnel Concorde"
         assert prof["recent_workouts"][0]["place"] == "Parc des Buttes-Chaumont"
         m2.clear()
@@ -100,9 +101,17 @@ def test_adk_toolset_wiring_and_no_env_mutation(tmp_path):
         assert tools["remember_preference"]("surface", "soft")["stored"] is True
         assert tools["get_runner_profile"]()["preferences"]["surface"] == "soft"
         assert tools["find_tracks"]("Champ de Mars", 2500)["tracks"]
-        summary = tools["plan_session"]("Champ de Mars", "intervals", 900, True, "any", 4)
+        summary = tools["plan_session"]("Jardin du Luxembourg", "intervals", 900, False, "any", 4)
         assert summary["main"]["metres"] >= 900
-        assert captured["plan"] is not None
+        first_start = captured["plan"]["main"]["start"]["id"]
+        tools["avoid_place"]("Promenade Marceline Loridan-Ivens", "crowded")
+        summary2 = tools["plan_session"]("Jardin du Luxembourg", "intervals", 900, False, "any", 4)
+        assert summary2["main"]["metres"] >= 900
+        assert captured["plan"]["main"]["start"]["id"] != first_start
+        err_plan = tools["plan_session"]("zzzzqqqq_unknown", "intervals", 900)
+        assert "error" in err_plan and "hint" in err_plan
+        err_tracks = tools["find_tracks"]("zzzzqqqq_unknown", 2500)
+        assert "error" in err_tracks and "hint" in err_tracks
         assert os.environ.get("GOOGLE_API_KEY") == before_env
     finally:
         mem.close()

@@ -86,8 +86,51 @@ def test_every_answer_is_fast(planner):
 
 
 def test_gpx_export():
-    gpx = to_gpx([[44.84, -0.57], [44.85, -0.58]], "test")
+    import xml.etree.ElementTree as ET
+
+    gpx = to_gpx([[44.84, -0.57], [44.85, -0.58]], "Parc <A> & B")
     assert gpx.count("<trkpt") == 2 and gpx.startswith("<?xml")
+    assert "&lt;A&gt; &amp; B" in gpx
+    root = ET.fromstring(gpx)
+    assert root.tag.endswith("gpx")
+
+
+def test_workout_full_line_continuity_for_hills_and_odd_intervals(planner):
+    hills = planner.session("parc du mirail", kind="hills", geometry=True, reps=4)
+    app_line = hills["approach"]["line"]
+    main_line = hills["main"]["line"]
+    w_hills = hills["workout"]
+    assert w_hills["total_m"] == 2 * round(hills["approach"]["metres"]) + 4 * 2 * round(hills["main"]["metres"])
+    assert len(w_hills["full_line"]) == 2 * len(app_line) + 4 * 2 * len(main_line)
+    assert w_hills["full_line"][0] == w_hills["full_line"][-1]
+
+    odd_iv = planner.session("quinconces", kind="intervals", length=900, geometry=True, reps=3)
+    o_app = odd_iv["approach"]["line"]
+    o_main = odd_iv["main"]["line"]
+    w_odd = odd_iv["workout"]
+    assert w_odd["total_m"] == 2 * round(odd_iv["approach"]["metres"]) + 4 * round(odd_iv["main"]["metres"])
+    assert len(w_odd["full_line"]) == 2 * len(o_app) + 4 * len(o_main)
+    assert w_odd["full_line"][0] == w_odd["full_line"][-1]
+
+    even_iv = planner.session("quinconces", kind="intervals", length=900, geometry=True, reps=4)
+    e_app = even_iv["approach"]["line"]
+    e_main = even_iv["main"]["line"]
+    w_even = even_iv["workout"]
+    assert len(w_even["full_line"]) == 2 * len(e_app) + 4 * len(e_main)
+    assert w_even["full_line"][0] == w_even["full_line"][-1]
+
+
+def test_avoided_spots_are_excluded_from_planning(planner):
+    baseline = planner.session("jardin public", kind="intervals", length=400)
+    assert baseline["main"]["start"]["place"] == "Jardin Public"
+    filtered = planner.session("jardin public", kind="intervals", length=400, avoided=["Jardin Public"])
+    assert filtered["main"] is not None
+    assert filtered["main"]["start"]["place"] != "Jardin Public"
+    assert filtered["main"]["start"]["id"] != baseline["main"]["start"]["id"]
+
+    hills_avoided = planner.session("parc du mirail", kind="hills", avoided=["Parc de la mairie"])
+    assert hills_avoided["main"] is not None
+    assert not any("inside Parc de la mairie" in e for e in hills_avoided["evidence"])
 
 
 def test_mcp_server_roundtrip(tmp_path):
@@ -105,23 +148,32 @@ def test_mcp_server_roundtrip(tmp_path):
         tools = rpc(2, "tools/list")["result"]["tools"]
         assert {t["name"] for t in tools} == {
             "find_place", "find_interval_stretch", "find_hills", "plan_long_run",
-            "find_tracks", "plan_session", "export_gpx", "get_runner_profile", "remember_preference",
+            "find_tracks", "plan_session", "export_gpx", "get_runner_profile",
+            "remember_preference", "avoid_place", "save_workout",
         }
-        res = rpc(3, "tools/call", {"name": "plan_session", "arguments": {"where": "parc du mirail", "kind": "hills"}})
+        res = rpc(3, "tools/call", {"name": "plan_session", "arguments": {"where": "parc du mirail", "kind": "hills", "reps": 5}})
         text = res["result"]["content"][0]["text"]
         assert len(text) < 8000, "an answer must stay small enough for an agent's context"
         plan = json.loads(text)
-        assert plan["main"]["gain"] >= 20 and "ids" not in plan["main"]
+        assert plan["main"]["gain"] >= 20 and "ids" not in plan["main"] and plan["workout"]["reps"] == 5
         gpx_res = rpc(4, "tools/call", {"name": "export_gpx", "arguments": {"where": "quinconces", "kind": "intervals", "length_m": 900}})
         gpx_payload = json.loads(gpx_res["result"]["content"][0]["text"])
         assert gpx_payload["points"] >= 5 and gpx_payload["gpx"].startswith("<?xml")
-        mem_set = rpc(5, "tools/call", {"name": "remember_preference", "arguments": {"key": "surface", "value": "soft"}})
-        assert json.loads(mem_set["result"]["content"][0]["text"])["stored"] is True
-        mem_get = rpc(6, "tools/call", {"name": "get_runner_profile", "arguments": {}})
-        assert json.loads(mem_get["result"]["content"][0]["text"])["preferences"]["surface"] == "soft"
-        tr_res = rpc(7, "tools/call", {"name": "find_tracks", "arguments": {"where": "quinconces", "radius_m": 3000}})
+        mem_set = rpc(5, "tools/call", {"name": "remember_preference", "arguments": {"key": "night_lit_priority", "value": "true"}})
+        mem_set_payload = json.loads(mem_set["result"]["content"][0]["text"])
+        assert mem_set_payload["stored"] is True and mem_set_payload["key"] == "lit_priority"
+        avoid_res = rpc(6, "tools/call", {"name": "avoid_place", "arguments": {"name": "Quai Richelieu", "reason": "crowded"}})
+        assert json.loads(avoid_res["result"]["content"][0]["text"])["avoided"] is True
+        save_res = rpc(7, "tools/call", {"name": "save_workout", "arguments": {"where": "Parc du Mirail", "kind": "hills", "length_m": 250, "summary": "5 x 250 m"}})
+        assert json.loads(save_res["result"]["content"][0]["text"])["logged"] is True
+        mem_get = rpc(8, "tools/call", {"name": "get_runner_profile", "arguments": {}})
+        prof = json.loads(mem_get["result"]["content"][0]["text"])
+        assert prof["preferences"]["lit_priority"] == "true"
+        assert prof["avoided"][0]["name"] == "Quai Richelieu"
+        assert prof["recent_workouts"][0]["place"] == "Parc du Mirail"
+        tr_res = rpc(9, "tools/call", {"name": "find_tracks", "arguments": {"where": "quinconces", "radius_m": 3000}})
         assert "tracks" in json.loads(tr_res["result"]["content"][0]["text"])
-        bad = rpc(8, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
+        bad = rpc(10, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
         assert bad["result"]["isError"] and "LookupError" in bad["result"]["content"][0]["text"]
     finally:
         proc.stdin.close()
@@ -192,6 +244,24 @@ def test_web_api_endpoints(monkeypatch, tmp_path):
     out_of_bounds = client.get("/api/session", params={"where": "40.7128,-74.0060", "city": "bordeaux"})
     assert out_of_bounds.status_code == 400
     assert "outside" in out_of_bounds.json()["error"].lower()
+
+    assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "kind": "sprint"}).status_code == 400
+    assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "abc"}).status_code == 400
+    assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "50"}).status_code == 400
+    assert client.get("/api/session", params={"where": "quinconces", "city": "bordeaux", "length": "25000"}).status_code == 400
+
+
+def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
+    from repeats.cli import main
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    mem_store = str(tmp_path / "cli_mem.rl")
+    main(["--store", STORE, "coach", "4x4 min intervals", "--memory", mem_store])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["mode"] == "local-fallback"
+    assert payload["plan"]["main"] is not None
+    assert payload["parsed"]["where"] == "quinconces"
 
 
 def test_elevation_region_detection():
