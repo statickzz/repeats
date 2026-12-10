@@ -4,24 +4,25 @@
 [![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-0f766e)](https://statickzz.github.io/repeats/)
 [![Judges Guide](https://img.shields.io/badge/For%20Judges-1%20min%20Guide-1c1917)](JUDGES.md)
 
-Where to run today's workout: local Relate city graphs plus persistent runner memory for intervals, hill repeats, athletics tracks, traffic-light-free long runs, and urban bottleneck analysis — for runners and AI agents.
+repeats tells a runner where to do today's session. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and long runs without traffic lights, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app, an AI coach, and an MCP server for AI agents.
 
-> Built for the **Relate by Neo4j Hackathon** (*Theme: "Context, Connected"*). See **[JUDGES.md](JUDGES.md)** for the 1-, 5-, and 10-minute verification paths.
-> **Try it now with zero install (Relate WebAssembly + OPFS in your browser tab):**
-> [Launch Demo](https://statickzz.github.io/repeats/) · [1-Click Paris Hills](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [1-Click Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [1-Click Live Cypher Console](https://statickzz.github.io/repeats/?app=1&cypher=1)
+Built for the Relate by Neo4j Hackathon. [JUDGES.md](JUDGES.md) gives 1-, 5-, and 10-minute verification paths.
+
+Try it in your browser with nothing to install (Relate WebAssembly with OPFS storage):
+[Launch the demo](https://statickzz.github.io/repeats/) · [Hill repeats in Paris](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [Cypher console](https://statickzz.github.io/repeats/?app=1&cypher=1)
 
 ![repeats web interface showing a flat, 100% car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris with 20 avoided traffic lights and Relate runner memory](docs/screenshot.png)
 
-## Why a Graph? ("Context, Connected")
+## Why a graph
 
-Route planners (Strava, Garmin) draw a route from A to B without understanding the structure of your workout. A runner following a training plan asks a different question: ***where* can I run this session without stopping?**
+Route planners draw a route from A to B. A runner following a training plan asks where the session can be run without stopping, and the answer depends on how streets, crossings, traffic lights, slopes, and parks connect.
 
-- **Intervals** (e.g. `4x4 min @ 4:15/km` -> `~941 m`) need a flat, continuous stretch with zero traffic lights and zero road crossings.
+- **Intervals** need a flat, continuous stretch with no traffic light and no road crossing. For example, `4x4 min at 4:15/km` needs about 941 m.
 - **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for.
-- **Long runs** should avoid traffic lights (e.g. from Jardin du Luxembourg: **0 traffic lights** vs **32 traffic lights** on a classic shortest path).
-- **Graph X-Ray (Car-Free Islands & Signal Bottlenecks):** One-click map overlay running live Cypher over `(:Block)-[:LINK {signal: true}]-(:Block)` to surface the largest uninterrupted running islands and pinpoint the exact single traffic lights splitting mega-corridors (e.g., **1 signal splits 35.8 km + 4.1 km in Paris**, and **1 signal splits 17.0 km + 3.5 km in Bordeaux**).
-- **Live Read-Only Cypher Console (`Cypher` button):** Inspect and run live Cypher directly against the active city topology graph or the persistent runner memory graph (`runner_memory.rl` locally; `opfs://repeats-memory` in browser WASM), with 1-click presets and strict read-only validation.
-- **Persistent coach memory** remembers preferences (*"I run at night on lit paths"*, *"I prefer soft park trails"*), actively filters avoided spots, and logs workouts across sessions in a writable local Relate graph.
+- **Long runs** should avoid traffic lights. From Jardin du Luxembourg, repeats finds a route with 0 traffic lights, where a classic shortest path crosses 32.
+- **Graph X-Ray** runs live Cypher over `(:Block)-[:LINK {signal: true}]-(:Block)` to show the largest uninterrupted running areas and the single traffic lights that split them. In Paris, one signal separates a 35.8 km corridor from a 4.1 km one; in Bordeaux, one signal separates 17.0 km from 3.5 km.
+- **The Cypher console** runs read-only Cypher against the active city graph or the runner memory graph (`runner_memory.rl` locally, `opfs://repeats-memory` in the browser), with preset queries.
+- **The coach's memory** keeps preferences such as "I run at night on lit paths" or "I prefer soft park trails", excludes places the runner wants to avoid, and logs workouts across sessions in a writable Relate graph.
 
 ```mermaid
 graph LR
@@ -39,44 +40,44 @@ graph LR
 
 ## Quickstart
 
-Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/). Built and tested with **Relate 1.2.0** (`relate-db` 1.2.0, installed automatically by the command below; `pyproject.toml` accepts 1.2.0 or newer). The browser demo ships its own Relate WebAssembly build in `web/relate/`.
+Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/). Tested with Relate 1.6.0: the command below installs `relate-db` 1.6.0, and the browser demo ships the matching `@relate/relate-wasm` 1.6.0 build in `web/relate/`. The committed city graphs were built with an earlier release and open unchanged in 1.6.0.
 
 ```bash
 uv venv && uv pip install -e ".[agent,ui,test]"
 ```
 
-### 1. Interactive Web App + Gemini ADK Coach (Paris & Bordeaux)
+### 1. Web app and Gemini coach (Paris and Bordeaux)
 
 ```bash
-# Optional: enable Gemini 3.5 Flash-Lite (Google ADK) for multi-turn coaching
+# Optional: enables the Gemini 3.5 Flash-Lite coach (Google ADK)
 export GEMINI_API_KEY="your-key"
 
 .venv/bin/repeats ui --port 8766
 # Open http://127.0.0.1:8766
 ```
 
-- Opens on **Paris** (`209,512` junctions, `data/paris.rl`) with instant 1-click switching to **Bordeaux** (`94,173` junctions, `data/bordeaux.rl`) and a greyed-out coverage boundary outside the active city graph.
-- Uses a warm thread-bound Relate worker pool (`StoreWorker`) so queries run in milliseconds without cold-open overhead.
-- Persists runner preferences, avoided places, and logged workouts in a writable Relate graph (`data/runner_memory.rl`).
-- Works out of the box **even without an API key** (stateful local workout parser fallback) and exports both **Full session `.gpx`** (warm-up + reps + cool-down) and **Segment `.gpx`** for Garmin/Coros/Strava.
+- The app opens on Paris (209,512 junctions, `data/paris.rl`) and switches to Bordeaux (94,173 junctions, `data/bordeaux.rl`) in one click. Areas outside the active city graph are greyed out.
+- A pool of warm Relate workers (`StoreWorker`) keeps each store open, so queries answer in milliseconds.
+- Runner preferences, avoided places, and logged workouts persist in a writable Relate graph (`data/runner_memory.rl`).
+- Without an API key, a local workout parser takes over. Sessions export as a full `.gpx` (warm-up, reps, cool-down) or as the segment alone, for Garmin, Coros, or Strava.
 
-### 2. Zero-Server Browser Demo (Relate WebAssembly + In-Browser Gemini)
+### 2. Browser demo without a server (Relate WebAssembly)
 
-Open **[statickzz.github.io/repeats](https://statickzz.github.io/repeats/)** or serve locally:
+Open [statickzz.github.io/repeats](https://statickzz.github.io/repeats/), or serve it locally:
 
 ```bash
 python3 -m http.server 8767 --bind 127.0.0.1 --directory web
 ```
 
-When opened without the local server, the exact same web interface boots **Relate directly inside the browser tab** across **3 ready-to-run zones** (*Paris Buttes-Chaumont*, *Bordeaux Centre*, *Bordeaux Mirail*) and persists runner memory in a dedicated **Relate OPFS store** (`opfs://repeats-memory`). Paste a Gemini API key in the key drawer to run **live Gemini function-calling directly against Relate WebAssembly** in your browser, with zero backend.
+Without the local server, the same interface runs Relate inside the browser tab on three zones (Paris Buttes-Chaumont, Bordeaux Centre, Bordeaux Mirail) and keeps runner memory in a Relate OPFS store (`opfs://repeats-memory`). With a Gemini API key pasted in the key drawer, Gemini calls the Relate WebAssembly tools directly from the page.
 
-### 3. AI Agent Integration (MCP Server + Google ADK)
+### 3. AI agents (MCP server and Google ADK)
 
 ```bash
 .venv/bin/repeats --store data/paris.rl serve    # MCP server on stdio
 ```
 
-Example MCP config for **Claude Desktop / Cursor / Claude Code**:
+Example MCP configuration for Claude Desktop, Cursor, or Claude Code:
 
 ```json
 {
@@ -89,33 +90,33 @@ Example MCP config for **Claude Desktop / Cursor / Claude Code**:
 }
 ```
 
-**11 vetted MCP tools:** `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`.
+The server exposes 11 tools: `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`.
 
-Why vetted tools instead of raw Cypher? In our benchmark against Relate's built-in `read_cypher` MCP tool, an open query returned **100,000 rows (1.6 MB of text)** uncapped with no time bound. Wrapping vetted Cypher keeps every tool response under a few kilobytes and well under a second.
+Each tool wraps a fixed, bounded Cypher query. In our test, an open query through Relate's built-in `read_cypher` MCP tool returned 100,000 rows (1.6 MB of text) with no time limit, while every repeats tool answers in a few kilobytes and under a second.
 
-You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI:
+The Google ADK coach (Gemini 3.5 Flash-Lite) also runs from the command line:
 
 ```bash
 .venv/bin/repeats --store data/paris.rl coach "4x4 min at 4:15/km tonight near Champ de Mars, flat and lit" --gpx paris.gpx
 ```
 
-### 4. Direct CLI & Test Suite
+### 4. Command line and tests
 
 ```bash
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 54 tests (51 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
-python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + OPFS (also run in CI)
+.venv/bin/python -m pytest -q    # 54 tests; 3 CLI tests run when RELATE_BIN points to the relate binary
+python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly and OPFS (also runs in CI)
 ```
 
-## How It Uses Relate
+## How it uses Relate
 
-- **Dual embedded Relate stores:**
-  - **Read-only city topology graphs** committed directly to the repo: **Paris** ([data/paris.rl](data/paris.rl), 35 MB, 209,512 junctions, 3,790 km uninterrupted) and **Bordeaux** ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,173 junctions).
-  - **Writable runner memory graph** (`data/runner_memory.rl` locally; dedicated `opfs://repeats-memory` Relate store in browser mode) persisting `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
-- **Relate features used:** point indexes & `point.distance`, full-text indexes with accent folding & fuzzy matching + lexical reranking, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` graph memory writes, Python embedded client, `relate clone` compaction (147 MB -> 35 MB for Paris), and the WebAssembly browser build with OPFS durable storage.
-- **Key performance invariant measured:** filter paths with **relationship types** (`[:RUN]`, `[:RUN|CROSS]`), never with a per-hop predicate. The same long-route search timed out after **30 s** with a per-hop condition and runs in **< 200 ms** over `[:RUN|CROSS]`.
+- **Two kinds of embedded stores:**
+  - Read-only city graphs committed to the repo: Paris ([data/paris.rl](data/paris.rl), 35 MB, 209,512 junctions, 3,790 km of uninterrupted segments) and Bordeaux ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,173 junctions).
+  - A writable runner memory graph (`data/runner_memory.rl` locally, `opfs://repeats-memory` in the browser) holding `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
+- **Relate features used:** point indexes and `point.distance`, full-text indexes with accent folding and fuzzy matching, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` writes for memory, the Python embedded client, `relate clone` compaction (147 MB down to 35 MB for Paris), and the WebAssembly build with OPFS storage.
+- **Performance rule:** paths are filtered by relationship type (`[:RUN]`, `[:RUN|CROSS]`), never by a per-hop predicate. The same long-route search timed out after 30 s with a per-hop condition and runs in under 200 ms over `[:RUN|CROSS]`.
 
 | Element | Meaning |
 |---|---|
@@ -128,9 +129,9 @@ python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + O
 | `(:Water)`, `(:Toilet)`, `(:TramStop)`, `(:Track)` | Runner amenities and athletics tracks attached via `[:AT]` |
 | `(:Runner)`, `(:Preference)`, `(:AvoidedSpot)`, `(:WorkoutLog)` | Persistent runner memory graph updated by the AI coach |
 
-## Build Any City on Earth
+## Build another city
 
-`repeats.build` automatically uses **IGN RGE ALTI** inside France and **Open-Meteo (Copernicus DEM)** worldwide (free, no API key), so you can compile any city on Earth into a portable `.rl` file in one command:
+`repeats.build` takes altitudes from IGN RGE ALTI inside France and from Open-Meteo (Copernicus DEM) elsewhere. Both are free and need no API key, so any city with OpenStreetMap coverage compiles into a portable `.rl` file:
 
 ```bash
 uv pip install -e ".[build]"
@@ -139,44 +140,44 @@ RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Paris.osm.pbf data/
 .venv/bin/python -m repeats.slice data/paris.rl web/slice_paris.json 48.874 2.376 1700
 ```
 
-## Empirical Audit (215 Bordeaux Quarters + Paris Spot Checks)
+## Audit (215 Bordeaux quarters and Paris spot checks)
 
 | Question | Result |
 |---|---|
-| Bordeaux: 900 m uninterrupted stretch within 1 km | Found for **92%** of quarters; flat & >=80% car-free for **68%**; median **21 ms** |
-| Bordeaux: 400 m uninterrupted stretch within 1 km | Found for **99.5%** of quarters; flat & >=80% car-free for **75%** |
-| Bordeaux: uninterrupted climb within 1.5 km | Found for **44%** of quarters; 135 distinct climbs catalogued in **0.6 s** |
-| Paris: Champ de Mars 4x4 min @ 4:15/km | **953 m** flat (1.3 m range), **100% car-free**, lit, **20 traffic lights avoided** |
-| Paris: Parc des Buttes-Chaumont hill repeats | **289 m** climb, **+32.3 m**, **11.2% grade**, 0 crossings, water **14 m** away (**42 ms**) |
-| Paris: Jardin du Luxembourg 10 km long run | **0 traffic lights** vs **32 traffic lights** on classic shortest path |
+| Bordeaux: 900 m uninterrupted stretch within 1 km | Found for 92% of quarters; flat and at least 80% car-free for 68%; median 21 ms |
+| Bordeaux: 400 m uninterrupted stretch within 1 km | Found for 99.5% of quarters; flat and at least 80% car-free for 75% |
+| Bordeaux: uninterrupted climb within 1.5 km | Found for 44% of quarters; 135 distinct climbs listed in 0.6 s |
+| Paris: Champ de Mars, 4x4 min at 4:15/km | 953 m, flat (1.3 m range), 100% car-free, lit, 20 traffic lights avoided |
+| Paris: Parc des Buttes-Chaumont hill repeats | 289 m climb, +32.3 m, 11.2% grade, 0 crossings, water 14 m away |
+| Paris: Jardin du Luxembourg 10 km long run | 0 traffic lights, against 32 on a classic shortest path |
 
-During auditing against OSM data, v1 had a 45% false-positive rate where footpaths met roads without mapped crossings or passed gates. Tightening the `[:RUN]` definition eliminated those cases; altitudes were cross-checked against Copernicus 30 m (0.9 m median absolute difference).
+The first version of the graph had a 45% false-positive rate when checked against OpenStreetMap, because footpaths met roads without a mapped crossing or passed through gates. A stricter `[:RUN]` definition removed those cases. Altitudes were cross-checked against Copernicus 30 m data, with a median absolute difference of 0.9 m.
 
-## 30-Scenario Coach Evaluation Benchmark (Google ADK + Relate)
+## Coach evaluation (30 scenarios, Google ADK and Relate)
 
-To verify end-to-end reliability beyond unit tests, `eval/runner_benchmark.json` and `scripts/eval_coach.py` evaluate the live Google ADK + Relate coach across **30 realistic single- and multi-turn runner scenarios** spanning 7 categories (intervals & pace math, hill repeats, traffic-light-free long runs, typo-tolerant city routing, persistent Relate memory & avoided spots, multi-turn adjustments, and tracks / out-of-coverage honesty). Each scenario runs against an isolated temporary Relate `.rl` memory store and is checked with deterministic graph invariants plus Google ADK's official `HallucinationsV1Evaluator` (`gemini-3.5-flash` judge):
+`eval/runner_benchmark.json` and `scripts/eval_coach.py` run the live coach through 30 single- and multi-turn runner scenarios in 7 categories: intervals and pace math, hill repeats, long runs without traffic lights, city routing with typos, memory and avoided places, multi-turn adjustments, and honest answers about tracks and areas outside coverage. Each scenario gets its own temporary Relate memory store and is checked twice, with deterministic graph checks and with Google ADK's `HallucinationsV1Evaluator` (`gemini-3.5-flash` as judge).
 
-| Dimension | Measured Result |
+| Check | Result |
 |---|---|
-| Deterministic domain & graph invariants (`30/30` scenarios) | **30 / 30 (100%)** across all 7 categories |
-| Google ADK `hallucinations_v1` groundedness (after grounding pass) | **0.94+ avg** (25 / 27 scored scenarios at **1.00**, zero invented distances or fake out-of-coverage routes) |
+| Deterministic domain and graph checks | 30 of 30 scenarios pass, in all 7 categories |
+| Google ADK `hallucinations_v1` groundedness | 0.94 average; 25 of 27 scored scenarios at 1.00, with no invented distances or routes outside coverage |
 
-Reproduce locally (requires `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
+To reproduce it (needs `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
 
 ```bash
 .venv/bin/python scripts/eval_coach.py
 ```
 
-## Prior Work & AI Use
+## Prior work and AI use
 
-- **Prior work:** none. The project started on November 23, 2026, inside the Contest Period, with a feasibility spike on Bordeaux OpenStreetMap data. All project code, tests, and documentation were written after that date.
-- **Third-party components:** `relate-db` (Relate by Neo4j) and the Relate WebAssembly build vendored in `web/relate/`, `google-adk`, Starlette, Uvicorn, `osmium`, Leaflet 1.9.4, `pytest`, `httpx`, and Playwright (browser end-to-end test).
-- **AI coding assistants (significant use):** **Claude Code** (Anthropic) and **Google Antigravity** were used throughout the project, for the feasibility study, most of the code, the tests, and the documentation, under the author's direction and review.
-- **AI at runtime:** the coach runs on **Google Gemini** (`gemini-3.5-flash-lite`) through Google ADK, and the evaluation benchmark uses `gemini-3.5-flash` as judge. Judges enter their own key through the `GEMINI_API_KEY` environment variable (local app, CLI, benchmark) or the key drawer of the browser demo. Keys are created at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Route search, Graph X-Ray, the Cypher console, and runner memory all work without a key.
+- **Prior work:** none. The project started on November 23, 2026, inside the Contest Period, with a feasibility study on Bordeaux OpenStreetMap data. All project code, tests, and documentation were written after that date. The public Git history begins on December 10, 2026, because the code was developed in a local folder until its first commit and push on that day.
+- **Third-party components:** `relate-db` (Relate by Neo4j), the `@relate/relate-wasm` 1.6.0 build vendored in `web/relate/` (Apache-2.0), `google-adk`, Starlette, Uvicorn, `osmium`, Leaflet 1.9.4, `pytest`, `httpx`, and Playwright (browser end-to-end test).
+- **AI coding assistants (significant use):** Claude Code (Anthropic) and Google Antigravity were used throughout the project, for the feasibility study, most of the code, the tests, and the documentation, under the author's direction and review.
+- **AI at runtime:** the coach runs on Google Gemini (`gemini-3.5-flash-lite`) through Google ADK, and the evaluation uses `gemini-3.5-flash` as judge. Judges enter their own key through the `GEMINI_API_KEY` environment variable (local app, command line, evaluation) or the key drawer of the browser demo. Keys are created at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Route search, Graph X-Ray, the Cypher console, and runner memory all work without a key.
 
-## Data Sources & License
+## Data sources and license
 
 - Code: [MIT License](LICENSE).
 - Map data (`data/paris.rl`, `data/bordeaux.rl`, `web/slice*.json`): © OpenStreetMap contributors (ODbL).
-- Altitudes: RGE ALTI®, © IGN (Licence Ouverte / Open Licence 2.0) in France; Copernicus DEM via Open-Meteo worldwide.
+- Altitudes: RGE ALTI®, © IGN (Licence Ouverte / Open Licence 2.0) in France; Copernicus DEM via Open-Meteo elsewhere.
 - Full data attribution: [NOTICE](NOTICE).

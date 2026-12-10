@@ -3,7 +3,7 @@ name = "repeats"
 version = "0.3.0"
 description = "Where to run today's session: intervals, hill repeats and long runs from a Relate graph of the city."
 requires-python = ">=3.10"
-dependencies = ["relate-db>=1.2.0"]
+dependencies = ["relate-db>=1.6.0"]
 
 [project.optional-dependencies]
 build = ["osmium>=4.0"]

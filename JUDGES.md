@@ -1,61 +1,58 @@
-# Judges Guide — `repeats` (Relate by Neo4j Hackathon)
+# Judges guide: repeats (Relate by Neo4j Hackathon)
 
-Three fast verification paths — zero API keys required for browser, local, or MCP verification.
+Three ways to check the project, in 1, 5, or 10 minutes. The browser demo, the local app, and the MCP server all run without an API key.
 
----
+## Path 1: one minute in the browser (Relate WebAssembly and OPFS)
 
-## Path 1: 1-Minute Zero-Install Verification (Browser Relate WebAssembly + OPFS)
+Everything in this path runs inside the browser tab through Relate WebAssembly 1.6.0 (`web/worker.js`), with runner memory kept in an OPFS store (`opfs://repeats-memory`). There is no server and no key.
 
-Everything below runs **100% inside your browser tab** via Relate WebAssembly (`web/worker.js`) with durable OPFS runner memory (`opfs://repeats-memory`), no server, and no API key:
+1. **Hill repeats in Paris, from a live Relate query:**
+   [open Buttes-Chaumont hill repeats](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont).
+   Check that the badge reads `Browser · 19,997 nodes · OPFS` and that the climb shows `289 m`, `+32.3 m`, and `11.2%`. Expand `Graph query & Cypher proof` to see the hops and timings.
+2. **Graph X-Ray:**
+   [open Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1).
+   It runs Cypher over `(:Block)-[:LINK {signal: true}]->(:Block)` to show the largest car-free running areas and the single traffic lights that split them. Click a numbered pin for details.
+3. **Cypher console on both graphs:**
+   [open the console](https://statickzz.github.io/repeats/?app=1&cypher=1).
+   Switch between `City Topology Graph` and `Runner Memory Graph` (`opfs://repeats-memory`), run a preset or your own read-only query, and press `Ctrl+Enter`.
+4. **Memory that survives a reload:**
+   send `Remember I prefer soft park trails and never route me through Parc de la mairie` and check that the `Memory:` pills appear. After a hard reload, the OPFS store still holds both pills, and later routes leave out Parc de la mairie.
 
-1. **1-click Paris Hill Repeats (live Relate WASM query):**
-   [Open Buttes-Chaumont hill repeats](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont)
-   - Verify the badge reads `Browser · 19,997 nodes · OPFS`, inspect the matched climb (`289 m`, `+32.3 m`, `11.2%`), and expand **`Graph query & Cypher proof`** to see live hops and millisecond timings.
-2. **1-click Graph X-Ray (car-free islands & #1 traffic-light bottlenecks):**
-   [Open Graph X-Ray in browser](https://statickzz.github.io/repeats/?app=1&xray=1)
-   - Runs live Cypher over `(:Block)-[:LINK {signal: true}]->(:Block)` to highlight the largest car-free running blocks and pinpoint the exact single traffic-light intersections splitting them (click any numbered pin to inspect).
-3. **1-click Live Relate Cypher Console (query both graphs yourself):**
-   [Open Live Cypher Console in browser](https://statickzz.github.io/repeats/?app=1&cypher=1)
-   - Switch between **`City Topology Graph`** and **`Runner Memory Graph`** (`opfs://repeats-memory`), click any preset query or write your own read-only Cypher, and press `Ctrl+Enter`.
-4. **Verify persistent OPFS runner memory across reloads:**
-   - Send `Remember I prefer soft park trails and never route me through Parc de la mairie`, confirm the `Memory:` pills appear, then hard-reload the tab — the Relate OPFS store retains both pills and excludes `Parc de la mairie` from future routes.
+## Path 2: five minutes on the full city graphs (Paris, Bordeaux, MCP)
 
----
-
-## Path 2: 5-Minute Full-City Local Verification (Paris 209k + Bordeaux 94k + MCP)
-
-Requires Python 3.10+ and `uv`. No API key required (add `GEMINI_API_KEY` optionally to enable live Google ADK + Gemini 3.5 Flash-Lite multi-turn coaching):
+Needs Python 3.10+ and `uv`. A `GEMINI_API_KEY` is optional and turns on the multi-turn Google ADK coach (Gemini 3.5 Flash-Lite).
 
 ```bash
 uv venv && uv pip install -e ".[agent,ui,test]"
 .venv/bin/repeats ui --port 8766
 ```
 
-Open `http://127.0.0.1:8766` and test:
-- **Paris 10 km Long Run (Classic GPS vs. Relate):** Click `10 km long run from Jardin du Luxembourg with zero traffic lights` -> verify **0 traffic lights vs. 32 traffic lights** on a classic shortest path.
-- **Graph X-Ray on full Paris (`209,512` junctions) & Bordeaux (`94,173` junctions):** Click **`Graph X-Ray`** at the top-right of the map -> inspect the #1 signal bottleneck in Paris (`35.8 km + 4.1 km -> 39.9 km`) and switch to **Bordeaux** (`17.0 km + 3.5 km -> 20.5 km`).
-- **Auto City Routing (no hardcoded landmark tables):** While on Paris, send `4x4 min at 3:00/km in Bordaeux` (intentional typo) or `4x4 min along Quai des Chartrons` -> Damerau-Levenshtein + cross-store Relate `FULLTEXT INDEX` automatically switches to Bordeaux, computes `1,333 m` deterministically, and plots the riverfront stretch.
-- **Live Cypher Console:** Click **`Cypher`** in the chat header to query `data/paris.rl`, `data/bordeaux.rl`, or `data/runner_memory.rl` directly (write/DDL queries are cleanly blocked with HTTP 400).
-- **MCP Server (11 vetted tools):** `.venv/bin/repeats --store data/paris.rl serve`.
+Open `http://127.0.0.1:8766` and try:
 
----
+- **10 km long run from Jardin du Luxembourg:** click `10 km long run from Jardin du Luxembourg with zero traffic lights`. The route has 0 traffic lights, and the classic shortest path shown for comparison crosses 32.
+- **Graph X-Ray on Paris (209,512 junctions) and Bordeaux (94,173 junctions):** click `Graph X-Ray` at the top right of the map. In Paris, the first bottleneck is one signal between a 35.8 km and a 4.1 km corridor (39.9 km together). In Bordeaux, it is 17.0 km and 3.5 km (20.5 km together).
+- **Automatic city switch:** while on Paris, send `4x4 min at 3:00/km in Bordaeux` (with the typo) or `4x4 min along Quai des Chartrons`. Fuzzy matching and Relate full-text indexes in both stores switch the app to Bordeaux, which computes the 1,333 m block and draws the riverfront stretch. No city or landmark list is hardcoded.
+- **Cypher console:** click `Cypher` in the chat header to query `data/paris.rl`, `data/bordeaux.rl`, or `data/runner_memory.rl`. Write and schema queries are refused with HTTP 400.
+- **MCP server (11 tools):** `.venv/bin/repeats --store data/paris.rl serve`.
 
-## Path 3: 10-Minute Automated Test & Google ADK Benchmark Verification
+## Path 3: ten minutes of automated checks
 
 ```bash
-# 1. Python unit, graph-invariant, MCP, memory, and API tests (50+ tests)
+# 1. Python tests: units, graph checks, MCP, memory, and HTTP API (54 tests)
 .venv/bin/python -m pytest -q
 
-# 2. Headless Chromium E2E test of Relate WASM + OPFS + Graph X-Ray + Live Cypher Console
+# 2. Headless Chromium test of Relate WebAssembly, OPFS, Graph X-Ray, and the Cypher console
 python3 scripts/browser_e2e.py
 
-# 3. 30-scenario live Google ADK + Relate coach evaluation (requires GEMINI_API_KEY in .env)
+# 3. 30-scenario evaluation of the live Google ADK coach (needs GEMINI_API_KEY in .env)
 .venv/bin/python scripts/eval_coach.py
 ```
 
-### Relate Capabilities Disclosed
-- **Storage modes:** Embedded read-only single-file `.rl` stores (`data/paris.rl`, `data/bordeaux.rl` compacted via `relate clone`), writable local `.rl` runner memory (`data/runner_memory.rl`), and browser-side Relate WebAssembly + durable OPFS storage (`opfs://repeats-memory`).
-- **Query & indexing features:** Point spatial indexes (`point.distance`), full-text indexes (`standard-folding` + fuzzy `~`), `SHORTEST 1` typed-relationship traversals (`[:RUN]`, `[:RUN|CROSS]`), quantified path patterns (`>= 3%` grade every hop), `CALL` subqueries, and `MERGE` memory writes.
-- **Key performance invariant:** Filtering traversals by explicit relationship types (`[:RUN|CROSS]`) reduced the same long-route search from a **30 s timeout** to **< 200 ms**.
-- **Third-party & AI tools:** Google ADK (`LlmAgent` function tools + `HallucinationsV1Evaluator`), Gemini 3.5 Flash-Lite / Flash, MCP stdio protocol, OpenStreetMap (ODbL), IGN RGE ALTI & Open-Meteo Copernicus DEM, Leaflet, Starlette, Playwright.
-- **AI coding assistants:** Claude Code (Anthropic) and Google Antigravity were used throughout the project (feasibility study, most of the code, tests, and documentation) under the author's direction and review. See [Prior Work & AI Use](README.md#prior-work--ai-use) for the full disclosure, including prior work (none) and where to enter a Gemini key.
+## Relate capabilities, tools, and AI use
+
+- **Relate version:** 1.6.0 (`relate-db` for Python, `@relate/relate-wasm` for the browser).
+- **Storage modes:** read-only single-file `.rl` stores (`data/paris.rl` and `data/bordeaux.rl`, compacted with `relate clone`), a writable `.rl` runner memory (`data/runner_memory.rl`), and Relate WebAssembly with OPFS storage in the browser (`opfs://repeats-memory`).
+- **Query and index features:** point indexes (`point.distance`), full-text indexes (`standard-folding` and fuzzy `~`), `SHORTEST 1` over typed relationships (`[:RUN]`, `[:RUN|CROSS]`), quantified path patterns (at least 3% grade on every hop), `CALL` subqueries, and `MERGE` writes for memory.
+- **Performance rule:** filtering traversals by relationship type (`[:RUN|CROSS]`) took the same long-route search from a 30 s timeout to under 200 ms.
+- **Third-party tools:** Google ADK (`LlmAgent` function tools and `HallucinationsV1Evaluator`), Gemini 3.5 Flash-Lite and Flash, the MCP stdio protocol, OpenStreetMap (ODbL), IGN RGE ALTI and Open-Meteo Copernicus DEM, Leaflet, Starlette, and Playwright.
+- **AI coding assistants:** Claude Code (Anthropic) and Google Antigravity were used throughout the project (feasibility study, most of the code, tests, and documentation) under the author's direction and review. The README section [Prior work and AI use](README.md#prior-work-and-ai-use) gives the full statement, including prior work (none) and where to enter a Gemini key.
