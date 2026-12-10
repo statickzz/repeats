@@ -32,11 +32,11 @@ graph LR
 
 ```
 $ repeats session "parc du mirail" --kind hills
-« parc du mirail » correspond à Le Mirail (quarter)
-Le Mirail est à 576 m de Parc de la mairie (relation NEAR)
-3 côte(s) dont les carrefours sont dans Parc de la mairie (IN_PLACE), chaque saut montant d'au moins 3 % (RUN)
-approche de 955 m, 3 interruptions (SEG)
-point d'eau à 110 m du parcours
+"parc du mirail" matched Le Mirail (quarter)
+Le Mirail is 576 m from Parc de la mairie (NEAR)
+3 climb(s) inside Parc de la mairie (IN_PLACE), every hop rising at least 3% (RUN)
+955 m approach, 3 crossings (SEG)
+drinking water 110 m from the route
 ```
 
 ## Quickstart
@@ -95,7 +95,7 @@ Why vetted tools instead of raw Cypher? In our benchmark against Relate's built-
 You can also query the **Google ADK + Gemini** coach directly from the CLI:
 
 ```bash
-.venv/bin/repeats coach "4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé" --gpx quais.gpx
+.venv/bin/repeats coach "4x4 min at 4:15/km tonight near the Bordeaux riverfront, flat and lit" --gpx quais.gpx
 ```
 
 ### 4. Direct CLI & Tests

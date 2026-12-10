@@ -25,18 +25,20 @@ except ImportError:
 
 KNOWN_PLACES = (
     "parc du mirail", "parc de la mairie", "parc bordelais", "jardin public",
-    "quais de bordeaux", "quai des chartrons", "place des quinconces", "quinconces",
-    "chartrons", "bastide", "lormont", "cenon", "floirac", "mirail", "victoire",
-    "merignac", "talence", "pessac", "begles", "darwin", "bordeaux lac", "quais",
+    "bordeaux riverfront", "riverfront", "quais de bordeaux", "quai des chartrons",
+    "place des quinconces", "quinconces", "chartrons", "bastide", "lormont", "cenon",
+    "floirac", "mirail", "victoire", "merignac", "talence", "pessac", "begles",
+    "darwin", "bordeaux lac", "quais",
 )
 
 COACH_INSTRUCTION = """You are repeats, an expert running coach backed by a local Relate graph database of Bordeaux.
 Always call the provided graph tools before answering — never invent street names, distances, or elevation numbers.
+Always reply in clean, concise English and NEVER use emojis.
 You support multi-turn conversations: when the runner adjusts a previous request (e.g. "actually on soft ground", "make it 600 m", "switch to hill repeats"), carry over unchanged preferences from earlier turns and call `plan_session` again.
 Workflow:
 1. Understand the runner's workout (intervals, hill repeats, or long run), number of reps, target block distance (compute it if they give duration + pace, e.g. 4 min at 4:15/km = 941 m), location, and preferences (night lighting, soft surface).
 2. Call `plan_session` with the resolved parameters. If the place name is ambiguous or fails, call `find_place` first.
-3. Reply concisely in the user's language (French or English): name the chosen spot, give the key numbers (distance, elevation, car-free %, avoided traffic lights), mention approach + nearest water/tram + full workout total, and explain briefly how the graph connected the context."""
+3. Reply concisely in English with zero emojis: name the chosen spot, give the key numbers (distance, elevation, car-free %, avoided traffic lights), mention approach + nearest water/tram + full workout total, and briefly explain how the graph connected the context."""
 
 _LOCAL_SESSIONS: dict[str, dict] = {}
 _ADK_SESSION_SERVICE = None
@@ -118,7 +120,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None) -> dict:
     where = None
     for place in KNOWN_PLACES:
         if place in low:
-            where = "quai des chartrons" if place in ("quais de bordeaux", "quais") else place
+            where = "quai des chartrons" if place in ("bordeaux riverfront", "riverfront", "quais de bordeaux", "quais") else place
             break
     if not where:
         loc_m = re.search(
@@ -145,68 +147,47 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None) -> dict:
 
 
 def _format_local_answer(prompt: str, parsed: dict, plan: dict) -> str:
-    french = bool(re.search(r"\b(je|veux|vers|soir|plat|cote|sortie|parc|quai|sans|feu|pour|faire|plutot|finalement|terre|bitume)\b", _ascii_lower(prompt)))
     main = plan.get("main")
     if not main:
-        return (
-            f"Aucun parcours adapté n'a été trouvé autour de « {parsed['where']} »."
-            if french else f"No matching workout segment was found near '{parsed['where']}'."
-        )
+        return f"No matching workout segment was found near '{parsed['where']}'."
     along = ", ".join(main.get("along", [])[:2])
     approach = plan.get("approach")
     amenities = plan.get("amenities") or {}
     comp = plan.get("comparison") or {}
     workout = plan.get("workout") or {}
-    if french:
-        parts = []
-        if parsed.get("block_note"):
-            parts.append(f"Bloc calculé : **{parsed['block_note']}**.")
-        if plan["kind"] == "hills":
-            parts.append(
-                f"Meilleure côte trouvée : **{int(main['metres'])} m** (+{main['gain']} m, pente **{main['grade']} %**) "
-                f"sans aucune traversée ({along})."
-            )
-        elif plan["kind"] == "long":
-            parts.append(
-                f"Sortie longue sans feu rouge : **{main['metres'] / 1000:.1f} km aller** "
-                f"(**{main['round_trip_m'] / 1000:.1f} km A/R**), {main['interruptions']} traversées, **0 feu rouge** ({along})."
-            )
-            if comp.get("type") == "classic_route":
-                parts.append(
-                    f"Contre un GPS classique : {comp['traffic_lights']} feu(x) rouge(s) et {comp['interruptions']} interruptions évités."
-                )
-        else:
-            parts.append(
-                f"Meilleur tronçon sans interruption : **{int(main['metres'])} m** (amplitude {main['ele_range']} m, "
-                f"**{round(100 * main['carfree'])} % sans voiture**, 0 feu rouge) sur {along}."
-            )
-        if workout.get("total_m"):
-            parts.append(f"Séance complète : **{workout['label']}** (~{workout['total_m'] / 1000:.1f} km au total avec approche/retour).")
-        elif approach:
-            parts.append(f"Approche : {int(approach['metres'])} m ({approach['interruptions']} interruptions).")
-        extras = []
-        if amenities.get("water_m") is not None:
-            extras.append(f"point d'eau à {int(amenities['water_m'])} m")
-        if amenities.get("tram"):
-            extras.append(f"tram {amenities['tram']['name']} à {int(amenities['tram']['m'])} m")
-        if extras:
-            parts.append("À proximité : " + ", ".join(extras) + ".")
-        return " ".join(parts)
-
     parts = []
     if parsed.get("block_note"):
         parts.append(f"Computed block: **{parsed['block_note']}**.")
     if plan["kind"] == "hills":
-        parts.append(f"Top uninterrupted climb: **{int(main['metres'])} m** (+{main['gain']} m, **{main['grade']}%** grade) along {along}.")
+        parts.append(
+            f"Best uninterrupted climb: **{int(main['metres'])} m** (+{main['gain']} m, **{main['grade']}%** avg grade) "
+            f"with zero road crossings ({along})."
+        )
     elif plan["kind"] == "long":
-        parts.append(f"Traffic-light-free route: **{main['metres'] / 1000:.1f} km out** ({main['round_trip_m'] / 1000:.1f} km round trip), 0 traffic lights.")
+        parts.append(
+            f"Traffic-light-free long run: **{main['metres'] / 1000:.1f} km out** "
+            f"(**{main['round_trip_m'] / 1000:.1f} km round trip**), {main['interruptions']} crossings, **0 traffic lights** ({along})."
+        )
+        if comp.get("type") == "classic_route":
+            parts.append(
+                f"Compared to a classic GPS route: avoided {comp['traffic_lights']} traffic light(s) and {comp['interruptions']} crossings."
+            )
     else:
         parts.append(
-            f"Best uninterrupted stretch: **{int(main['metres'])} m** (elevation range {main['ele_range']} m, "
-            f"**{round(100 * main['carfree'])}% car-free**) along {along}."
+            f"Best uninterrupted stretch: **{int(main['metres'])} m** ({main['ele_range']} m elevation range, "
+            f"**{round(100 * main['carfree'])}% car-free**, 0 traffic lights) along {along}."
         )
     if workout.get("total_m"):
-        parts.append(f"Full workout: ~{workout['total_m'] / 1000:.1f} km total.")
+        parts.append(f"Full workout: **{workout['label']}** (~{workout['total_m'] / 1000:.1f} km total including approach and return).")
+    elif approach:
+        parts.append(f"Approach: {int(approach['metres'])} m ({approach['interruptions']} crossings).")
+    extras = []
+    if amenities.get("water_m") is not None:
+        extras.append(f"drinking water {int(amenities['water_m'])} m away")
+    if amenities.get("tram"):
+        extras.append(f"tram {amenities['tram']['name']} {int(amenities['tram']['m'])} m away")
+    if extras:
+        parts.append("Nearby: " + ", ".join(extras) + ".")
     return " ".join(parts)
 
 

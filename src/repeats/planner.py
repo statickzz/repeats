@@ -253,7 +253,7 @@ class Planner:
             "lon": top["lon"],
             "place": top,
             "park": None,
-            "evidence": [f"« {where} » correspond à {top['name']} ({top['kind']})"],
+            "evidence": [f'"{where}" matched {top["name"]} ({top["kind"]})'],
             "graph_hops": hops,
         }
         if top["kind"] in ("park", "wood"):
@@ -261,7 +261,7 @@ class Planner:
         elif top["near"]:
             g = top["near"][0]
             loc["park"] = {"id": g["id"], "name": g["name"]}
-            loc["evidence"].append(f"{top['name']} est à {int(g['m'])} m de {g['name']} (relation NEAR)")
+            loc["evidence"].append(f"{top['name']} is {int(g['m'])} m from {g['name']} (NEAR)")
             hops.append({"rel": f"NEAR ({int(g['m'])} m)", "node": g["name"], "label": "park"})
         return loc
 
@@ -439,14 +439,14 @@ class Planner:
                     found = self.hills(place=loc["park"]["id"], n=3, geometry=geometry)
                     if found:
                         evidence.append(
-                            f"{len(found)} côte(s) dont les carrefours sont dans {loc['park']['name']} (IN_PLACE), "
-                            "chaque saut montant d'au moins 3 % (RUN)"
+                            f"{len(found)} climb(s) inside {loc['park']['name']} (IN_PLACE), "
+                            "every hop rising at least 3% (RUN)"
                         )
                         hops.append({"rel": "IN_PLACE + RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
                 if not found:
                     found = self.hills(lat, lon, n=3, geometry=geometry)
                     if found:
-                        evidence.append(f"{len(found)} côte(s) à moins de 1,5 km, sans traversée (RUN)")
+                        evidence.append(f"{len(found)} climb(s) within 1.5 km with no crossings (RUN)")
                         hops.append({"rel": "RUN (>=3%)", "node": f"{int(found[0]['metres'])} m (+{found[0]['gain']} m)", "label": "climb"})
                 plan["options"] = found
             elif kind == "long":
@@ -454,10 +454,10 @@ class Planner:
                 plan["options"] = [route] if route else []
                 if route:
                     evidence.append(
-                        f"aller de {int(route['metres'])} m par les relations RUN et CROSS : "
-                        f"{route['interruptions']} interruptions, {route['traffic_lights']} feu"
+                        f"{int(route['metres'])} m outbound route via RUN|CROSS: "
+                        f"{route['interruptions']} crossings, {route['traffic_lights']} traffic lights"
                     )
-                    hops.append({"rel": "RUN|CROSS (0 signal)", "node": f"{int(route['metres'])} m", "label": "route"})
+                    hops.append({"rel": "RUN|CROSS (0 signals)", "node": f"{int(route['metres'])} m", "label": "route"})
             else:
                 found = self.stretches(
                     lat, lon, length=length, n=3, geometry=geometry,
@@ -466,10 +466,10 @@ class Planner:
                 plan["options"] = found
                 if found:
                     evidence.append(
-                        f"tronçon de {int(found[0]['metres'])} m dans une zone sans interruption de "
-                        f"{found[0]['zone_m'] / 1000:.1f} km (IN_BLOCK, RUN)"
+                        f"{int(found[0]['metres'])} m uninterrupted stretch inside a "
+                        f"{found[0]['zone_m'] / 1000:.1f} km car-free block (IN_BLOCK, RUN)"
                     )
-                    hops.append({"rel": "IN_BLOCK + RUN", "node": f"{int(found[0]['metres'])} m plat", "label": "stretch"})
+                    hops.append({"rel": "IN_BLOCK + RUN", "node": f"{int(found[0]['metres'])} m flat", "label": "stretch"})
             if plan["options"]:
                 main = plan["options"][0]
                 plan["main"] = main
@@ -483,16 +483,16 @@ class Planner:
                     if geometry and len(app[0]["ids"]) >= 2:
                         approach["line"] = self.describe(app[0]["ids"], geometry=True).get("line", [])
                     plan["approach"] = approach
-                    evidence.append(f"approche de {int(approach['metres'])} m, {approach['interruptions']} interruptions (SEG)")
+                    evidence.append(f"{int(approach['metres'])} m approach, {approach['interruptions']} crossings (SEG)")
                 else:
                     plan["approach"] = None
                 plan["amenities"] = self.amenities(main["ids"])
                 a = plan["amenities"]
                 if a.get("water_m") is not None:
-                    evidence.append(f"point d'eau à {int(a['water_m'])} m du parcours")
+                    evidence.append(f"drinking water {int(a['water_m'])} m from the route")
                     hops.append({"rel": f"AT ({int(a['water_m'])} m)", "node": "Water", "label": "amenity"})
                 if a.get("tram"):
-                    evidence.append(f"arrêt de tram {a['tram']['name']} à {int(a['tram']['m'])} m")
+                    evidence.append(f"tram stop {a['tram']['name']} {int(a['tram']['m'])} m away")
                     hops.append({"rel": f"AT ({int(a['tram']['m'])} m)", "node": f"Tram {a['tram']['name']}", "label": "amenity"})
                 plan["comparison"] = self.compare_classic(main["ids"], kind, geometry=geometry)
                 plan["workout"] = _build_workout_summary(kind, main, plan["approach"], reps=reps, geometry=geometry)
@@ -519,7 +519,7 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
             "return_m": main_m,
             "cooldown_m": app_m,
             "total_m": 2 * (app_m + main_m),
-            "label": f"{round(2 * main_m / 1000, 1)} km A/R sans feu rouge",
+            "label": f"{round(2 * main_m / 1000, 1)} km out-and-back, 0 traffic lights",
         }
         if geometry and main_line:
             summary["full_line"] = app_line + main_line + main_line[::-1] + app_line[::-1]
@@ -537,7 +537,7 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
             "total_gain_m": round(n_reps * float(main.get("gain", 0)), 1),
             "cooldown_m": app_m,
             "total_m": total_m,
-            "label": f"{n_reps} × {main_m} m côtes (+{round(n_reps * float(main.get('gain', 0)))} m D+)",
+            "label": f"{n_reps} x {main_m} m hill repeats (+{round(n_reps * float(main.get('gain', 0)))} m gain)",
         }
     else:
         summary = {
@@ -546,7 +546,7 @@ def _build_workout_summary(kind: str, main: dict, approach: dict | None,
             "effort_block_m": main_m,
             "cooldown_m": app_m,
             "total_m": total_m,
-            "label": f"{n_reps} × {main_m} m fractionné plat",
+            "label": f"{n_reps} x {main_m} m flat intervals",
         }
     if geometry and main_line:
         body = []

@@ -130,7 +130,7 @@ def run_tool(planner: Planner, name: str, args: dict):
     if name == "find_hills":
         loc = planner.locate(args["where"])
         found = planner.hills(place=loc["park"]["id"]) if loc.get("park") else []
-        scope = f"dans {loc['park']['name']}" if found else "à moins de 1,5 km"
+        scope = f"inside {loc['park']['name']}" if found else "within 1.5 km"
         return {
             "resolved": loc["evidence"],
             "scope": scope,

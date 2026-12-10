@@ -197,12 +197,12 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
     }
     const p = res.rows[0];
     lat = p.lat; lon = p.lon;
-    evidence.push(`« ${where} » correspond à ${p.name} (${p.kind})`);
+    evidence.push(`"${where}" matched ${p.name} (${p.kind})`);
     hops.push({ node: p.name, label: p.kind });
     if (p.kind === 'park' || p.kind === 'wood') place = { id: p.id, name: p.name };
     else if (p.near && p.near.name) {
       place = p.near;
-      evidence.push(`${p.name} est à ${Math.round(p.near.m)} m de ${p.near.name} (relation NEAR)`);
+      evidence.push(`${p.name} is ${Math.round(p.near.m)} m from ${p.near.name} (NEAR)`);
       hops.push({ rel: `NEAR (${Math.round(p.near.m)} m)`, node: p.near.name, label: 'park' });
     }
   }
@@ -214,7 +214,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
       trace.push({ title: `Climbs inside ${place.name}`, cypher: HILLS_IN_PLACE, ms: res.ms });
       rows = distinct(res.rows, 3);
       if (rows.length) {
-        evidence.push(`${rows.length} côte(s) dans ${place.name} (IN_PLACE), chaque saut >= 3 % (RUN)`);
+        evidence.push(`${rows.length} climb(s) inside ${place.name} (IN_PLACE), every hop >= 3% (RUN)`);
         hops.push({ rel: 'IN_PLACE + RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
       }
     }
@@ -223,7 +223,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
       trace.push({ title: 'Climbs within 1.5 km', cypher: HILLS_AROUND, ms: res.ms });
       rows = distinct(res.rows, 3);
       if (rows.length) {
-        evidence.push(`${rows.length} côte(s) à moins de 1,5 km sans traversée (RUN)`);
+        evidence.push(`${rows.length} climb(s) within 1.5 km with no crossings (RUN)`);
         hops.push({ rel: 'RUN (>=3%)', node: `${rows[0].metres} m (+${rows[0].gain} m)`, label: 'climb' });
       }
     }
@@ -233,8 +233,8 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
     trace.push({ title: `Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]`, cypher: LONG_ROUTE, ms: res.ms });
     rows = res.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
     if (rows.length) {
-      evidence.push(`aller de ${rows[0].metres} m via RUN|CROSS : ${rows[0].interruptions} interruptions, ${rows[0].traffic_lights} feu`);
-      hops.push({ rel: 'RUN|CROSS (0 signal)', node: `${rows[0].metres} m`, label: 'route' });
+      evidence.push(`${rows[0].metres} m outbound route via RUN|CROSS: ${rows[0].interruptions} crossings, ${rows[0].traffic_lights} traffic lights`);
+      hops.push({ rel: 'RUN|CROSS (0 signals)', node: `${rows[0].metres} m`, label: 'route' });
     }
   } else {
     const L = length || 900;
@@ -250,8 +250,8 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
     res.rows.sort((a, b) => score(a) - score(b));
     rows = distinct(res.rows, 3);
     if (rows.length) {
-      evidence.push(`tronçon de ${rows[0].metres} m sans traversée ni feu rouge (SHORTEST 1 RUN)`);
-      hops.push({ rel: 'SHORTEST 1 RUN', node: `${rows[0].metres} m plat`, label: 'stretch' });
+      evidence.push(`${rows[0].metres} m uninterrupted stretch with zero crossings or traffic lights (SHORTEST 1 RUN)`);
+      hops.push({ rel: 'SHORTEST 1 RUN', node: `${rows[0].metres} m flat`, label: 'stretch' });
     }
   }
 
@@ -270,11 +270,11 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface }) {
       const a = am.rows[0];
       amenities = { water_m: a.water ? a.water.m : null, water: a.water, tram: a.tram };
       if (a.water) {
-        evidence.push(`point d'eau à ${a.water.m} m du parcours`);
+        evidence.push(`drinking water ${a.water.m} m away`);
         hops.push({ rel: `AT (${a.water.m} m)`, node: 'Water', label: 'amenity' });
       }
       if (a.tram) {
-        evidence.push(`arrêt de tram ${a.tram.name} à ${a.tram.m} m`);
+        evidence.push(`tram stop ${a.tram.name} ${a.tram.m} m away`);
         hops.push({ rel: `AT (${a.tram.m} m)`, node: `Tram ${a.tram.name}`, label: 'amenity' });
       }
     }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -565,29 +565,29 @@
         </button>
         <h1 class="brand-title">
           <span>repeats</span>
-          <span id="mode-pill" class="mode-badge">Connexion…</span>
+          <span id="mode-pill" class="mode-badge">Connecting...</span>
         </h1>
         <div class="header-actions">
-          <button type="button" class="icon-btn" id="reset-chat" title="Nouvelle conversation" style="display:none">
+          <button type="button" class="icon-btn" id="reset-chat" title="New conversation" style="display:none">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
           </button>
         </div>
       </header>
 
       <div id="zone-bar" class="zone-strip">
-        <span style="color:var(--stone-600);font-weight:600">Zone :</span>
+        <span style="color:var(--stone-600);font-weight:600">Zone:</span>
         <button type="button" class="zone-btn active" id="z-centre">Bordeaux Centre &amp; Quais</button>
         <button type="button" class="zone-btn" id="z-mirail">Parc du Mirail / Lormont</button>
       </div>
 
       <div id="chat-body" class="chat-body" role="log" tabindex="0">
         <div id="empty-state" class="empty-state">
-          <p class="empty-title">Où courir ta séance aujourd’hui ?</p>
-          <p class="empty-sub">Décris ton entraînement ou clique un exemple. Le graphe Relate trouve un parcours sans feu rouge ni traversée.</p>
+          <p class="empty-title">Where should you run today?</p>
+          <p class="empty-sub">Describe your workout or pick an example. The Relate graph finds an uninterrupted spot with zero traffic lights.</p>
           <ul class="suggestions">
-            <li><button type="button" class="suggestion-btn" data-preset="Je veux faire un 4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge">⚡ 4×4 min à 4:15/km ce soir vers les quais, plat et éclairé</button></li>
-            <li><button type="button" class="suggestion-btn" data-preset="Séance de côtes au parc du mirail">⛰️ Séance de côtes continues au parc du Mirail</button></li>
-            <li><button type="button" class="suggestion-btn" data-preset="Sortie longue de 10 km vers quinconces sans feu rouge">🏃 Sortie longue de 10 km vers Quinconces sans feu rouge</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="4x4 min at 4:15/km tonight near the Bordeaux riverfront, flat, lit, and zero traffic lights">4x4 min at 4:15/km tonight along the Bordeaux riverfront, flat and lit</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="Hill repeats at Parc du Mirail">Uninterrupted hill repeats at Parc du Mirail</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="10 km long run from Quinconces with zero traffic lights">10 km long run from Quinconces with zero traffic lights</button></li>
           </ul>
         </div>
         <ol id="turns" class="turns" style="display:none"></ol>
@@ -596,82 +596,82 @@
       <div class="chat-footer">
         <div id="status-bar" class="status-bar" role="status">
           <span class="dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span id="status-text">Interrogation du graphe Relate…</span>
+          <span id="status-text">Querying Relate graph...</span>
         </div>
         <div id="error-banner" class="error-banner" role="alert"></div>
 
         <div id="key-drawer" class="drawer-panel">
-          <label for="gemini-key">Clé API Gemini (Google AI Studio — reste dans cet onglet)</label>
-          <input id="gemini-key" type="password" placeholder="Laisse vide si .env est configuré ou pour le mode local">
-          <p style="margin:6px 0 0;font-size:11px;color:var(--stone-500)">Modèle par défaut : <b>gemini-3.5-flash-lite</b> (Google ADK) · Anthropic &amp; OpenAI : <i>TODO</i>.</p>
+          <label for="gemini-key">Gemini API Key (Google AI Studio — stays in this tab)</label>
+          <input id="gemini-key" type="password" placeholder="Leave empty to use .env or the local fallback">
+          <p style="margin:6px 0 0;font-size:11px;color:var(--stone-500)">Default model: <b>gemini-3.5-flash-lite</b> (Google ADK) · Anthropic &amp; OpenAI: <i>planned</i>.</p>
         </div>
 
         <div id="filter-drawer" class="drawer-panel">
           <div class="drawer-grid">
             <div style="grid-column:1/-1">
-              <label for="where">Lieu (fautes tolérées) ou clic sur la carte</label>
+              <label for="where">Place name (typos tolerated) or click the map</label>
               <input id="where" value="quinconces" autocomplete="off">
             </div>
             <div>
-              <label for="kind">Séance</label>
+              <label for="kind">Workout</label>
               <select id="kind">
-                <option value="intervals">Fractionné plat</option>
-                <option value="hills">Côtes (150–400 m)</option>
-                <option value="long">Sortie longue (0 feu)</option>
+                <option value="intervals">Flat intervals</option>
+                <option value="hills">Hill repeats (150-400 m)</option>
+                <option value="long">Long run (0 signals)</option>
               </select>
             </div>
             <div>
-              <label for="length">Distance cible (m)</label>
+              <label for="length">Target length (m)</label>
               <input id="length" type="number" min="200" max="12000" step="50" value="900">
             </div>
             <div>
               <label for="surface">Surface</label>
               <select id="surface">
-                <option value="any">Indifférente</option>
-                <option value="paved">Bitume</option>
-                <option value="soft">Terre / parc</option>
+                <option value="any">Any surface</option>
+                <option value="paved">Paved / asphalt</option>
+                <option value="soft">Soft / park trail</option>
               </select>
             </div>
             <div style="display:flex;align-items:flex-end">
               <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer">
-                <input id="lit" type="checkbox" style="width:auto"> Priorité éclairé
+                <input id="lit" type="checkbox" style="width:auto"> Prioritize lit paths
               </label>
             </div>
             <div style="grid-column:1/-1">
-              <button type="button" class="pill-btn primary" id="go" style="width:100%;justify-content:center">Rechercher directement dans le graphe</button>
+              <button type="button" class="pill-btn primary" id="go" style="width:100%;justify-content:center">Search graph directly</button>
             </div>
           </div>
         </div>
 
         <form id="composer-form" class="composer">
-          <textarea id="prompt" rows="2" placeholder="Décris ta séance (ex. 4×4 min à 4:15/km vers les quais)…"></textarea>
+          <textarea id="prompt" rows="2" placeholder="Describe your workout (e.g. 4x4 min at 4:15/km near Quinconces)..."></textarea>
           <div class="composer-bar">
             <div class="composer-left">
-              <button type="button" class="icon-btn" id="toggle-filters" title="Filtres manuels">
+              <button type="button" class="icon-btn" id="toggle-filters" title="Manual filters">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
               </button>
-              <button type="button" class="icon-btn" id="toggle-key" title="Clé API Gemini">
+              <button type="button" class="icon-btn" id="toggle-key" title="Gemini API Key">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
               </button>
             </div>
-            <button type="submit" id="ask-coach" class="send-btn" aria-label="Envoyer">
+            <button type="submit" id="ask-coach" class="send-btn" aria-label="Send">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
             </button>
           </div>
         </form>
-        <p class="composer-hint">Entrée pour envoyer · Maj+Entrée pour sauter une ligne · ou clique sur la carte</p>
+        <p class="composer-hint">Enter to send · Shift+Enter for new line · or click the map</p>
       </div>
     </div>
-    <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionner le chat" tabindex="0"></div>
+    <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize chat pane" tabindex="0"></div>
   </aside>
 
   <div class="map-stage">
     <div id="map"></div>
     <div class="map-legend">
-      <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Parcours séance</span>
-      <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approche</span>
-      <span class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>GPS classique</span>
-      <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#b91c1c;display:inline-block"></span>Feu évité</span>
+      <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Workout</span>
+      <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approach</span>
+      <span class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>Classic GPS</span>
+      <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#b91c1c;display:inline-block"></span>Avoided signal</span>
     </div>
   </div>
 </div>
@@ -762,7 +762,7 @@ function renderElevationSvg(profile) {
   const area = `${pad},${h - pad} ${pts.join(' ')} ${(w - pad).toFixed(1)},${h - pad}`;
   return `<div>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--stone-500);margin-bottom:2px">
-      <span>Profil d'altitude</span><span>${minE.toFixed(1)} m → ${maxE.toFixed(1)} m</span>
+      <span>Elevation profile</span><span>${minE.toFixed(1)} m → ${maxE.toFixed(1)} m</span>
     </div>
     <svg class="elev-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <polygon points="${area}" fill="rgba(15,118,110,0.14)"></polygon>
@@ -784,18 +784,18 @@ function drawPlanOnMap(plan, idx = 0) {
     const comp = plan.comparison;
     if (comp.line && comp.line.length > 1) {
       const cLine = L.polyline(comp.line, { color: '#b91c1c', weight: 3.5, dashArray: '5 7', opacity: 0.72 }).addTo(compareLayer);
-      cLine.bindPopup(`GPS classique : ${Math.round(comp.metres)} m, ${comp.traffic_lights} feux rouges, ${comp.interruptions} interruptions`);
+      cLine.bindPopup(`Classic GPS: ${Math.round(comp.metres)} m, ${comp.traffic_lights} traffic lights, ${comp.interruptions} crossings`);
       bounds.push(cLine);
     }
     (comp.signal_points || []).forEach(([la, lo]) => {
       L.circleMarker([la, lo], { radius: 5, color: '#fff', weight: 1.5, fillColor: '#b91c1c', fillOpacity: 0.92 })
-        .bindPopup('Feu rouge évité par repeats').addTo(compareLayer);
+        .bindPopup('Traffic light avoided by repeats').addTo(compareLayer);
     });
   }
 
   if (plan.approach && plan.approach.line && plan.approach.line.length > 1) {
     const appLine = L.polyline(plan.approach.line, { color: '#0369a1', weight: 3.5, dashArray: '6 8', opacity: 0.9 }).addTo(resultsLayer);
-    appLine.bindPopup(`Approche : ${Math.round(plan.approach.metres)} m (${plan.approach.interruptions} interruptions)`);
+    appLine.bindPopup(`Approach: ${Math.round(plan.approach.metres)} m (${plan.approach.interruptions} crossings)`);
     bounds.push(appLine);
   }
 
@@ -809,9 +809,9 @@ function drawPlanOnMap(plan, idx = 0) {
     }).addTo(resultsLayer);
     if (isSel) {
       L.circleMarker(opt.line[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#15803d', fillOpacity: 1 })
-        .bindPopup('Départ effort').addTo(resultsLayer);
+        .bindPopup('Workout start').addTo(resultsLayer);
       L.circleMarker(opt.line[opt.line.length - 1], { radius: 6, color: '#fff', weight: 2, fillColor: '#b91c1c', fillOpacity: 1 })
-        .bindPopup('Fin effort').addTo(resultsLayer);
+        .bindPopup('Workout end').addTo(resultsLayer);
       bounds.push(poly);
     }
   });
@@ -819,7 +819,7 @@ function drawPlanOnMap(plan, idx = 0) {
   const am = plan.amenities || {};
   if (am.water && am.water.lat) {
     L.circleMarker([am.water.lat, am.water.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 })
-      .bindPopup(`Point d'eau (${Math.round(am.water.m)} m)`).addTo(resultsLayer);
+      .bindPopup(`Drinking water (${Math.round(am.water.m)} m)`).addTo(resultsLayer);
   }
   if (am.tram && am.tram.lat) {
     L.circleMarker([am.tram.lat, am.tram.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#7c3aed', fillOpacity: 1 })
@@ -882,35 +882,35 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
   let cardHtml = '';
   if (plan && main) {
     const m1 = plan.kind === 'long'
-      ? { v: `${(main.round_trip_m / 1000).toFixed(1)} km`, l: 'Aller-retour' }
-      : { v: `${Math.round(main.metres)} m`, l: 'Sans arrêt' };
+      ? { v: `${(main.round_trip_m / 1000).toFixed(1)} km`, l: 'Round trip' }
+      : { v: `${Math.round(main.metres)} m`, l: 'Uninterrupted' };
     const m2 = plan.kind === 'hills'
-      ? { v: `+${main.gain} m`, l: `${main.grade}% pente` }
+      ? { v: `+${main.gain} m`, l: `${main.grade}% grade` }
       : plan.kind === 'long'
-        ? { v: `${main.traffic_lights ?? 0}`, l: 'Feux rouges' }
-        : { v: `${main.ele_range} m`, l: 'Amplitude alt.' };
+        ? { v: `${main.traffic_lights ?? 0}`, l: 'Traffic lights' }
+        : { v: `${main.ele_range} m`, l: 'Elev. range' };
     const m3 = plan.kind === 'intervals'
-      ? { v: `${Math.round(100 * (main.carfree || 0))}%`, l: 'Sans voiture' }
+      ? { v: `${Math.round(100 * (main.carfree || 0))}%`, l: 'Car-free' }
       : plan.kind === 'long'
-        ? { v: `${main.interruptions}`, l: 'Traversées' }
-        : { v: am.water_m != null ? `${Math.round(am.water_m)} m` : '—', l: "Point d'eau" };
+        ? { v: `${main.interruptions}`, l: 'Crossings' }
+        : { v: am.water_m != null ? `${Math.round(am.water_m)} m` : '—', l: 'Water' };
 
     let compHtml = '';
     if (comp && (comp.type === 'classic_route' || (comp.signal_points && comp.signal_points.length))) {
       compHtml = comp.type === 'classic_route'
         ? `<div class="compare-split">
-            <div class="cmp-box win"><b>repeats (graphe)</b><br>0 feu rouge · ${main.interruptions} traversées</div>
-            <div class="cmp-box lose"><b>GPS classique</b><br>${comp.traffic_lights} feux rouges · ${comp.interruptions} traversées</div>
+            <div class="cmp-box win"><b>repeats (graph)</b><br>0 traffic lights · ${main.interruptions} crossings</div>
+            <div class="cmp-box lose"><b>Classic GPS</b><br>${comp.traffic_lights} traffic lights · ${comp.interruptions} crossings</div>
           </div>`
-        : `<div class="stripe-row"><span class="stripe red"></span><span><b>${comp.traffic_lights} feu(x) rouge(s)</b> dans un rayon de 250 m évité(s) grâce aux tronçons <code>[:RUN]</code>.</span></div>`;
+        : `<div class="stripe-row"><span class="stripe red"></span><span><b>${comp.traffic_lights} traffic light(s)</b> within 250 m avoided via <code>[:RUN]</code> segments.</span></div>`;
     }
 
-    const wkHtml = wk ? `<div class="stripe-row"><span class="stripe teal"></span><span><b>Séance complète :</b> ${esc(wk.label)} · Total <b>${(wk.total_m / 1000).toFixed(1)} km</b> (avec approche &amp; retour)</span></div>` : '';
+    const wkHtml = wk ? `<div class="stripe-row"><span class="stripe teal"></span><span><b>Full session:</b> ${esc(wk.label)} · Total <b>${(wk.total_m / 1000).toFixed(1)} km</b> (incl. warm-up &amp; cool-down)</span></div>` : '';
 
     const optHtml = options.length > 1 ? `<div class="opt-list">${options.map((o, i) => {
       const desc = plan.kind === 'hills'
         ? `<b>${Math.round(o.metres)} m</b> · +${o.gain} m (${o.grade}%)`
-        : `<b>${Math.round(o.metres)} m</b> · Δ${o.ele_range} m · ${Math.round(100 * (o.carfree || 0))}% sans voiture`;
+        : `<b>${Math.round(o.metres)} m</b> · Δ${o.ele_range} m · ${Math.round(100 * (o.carfree || 0))}% car-free`;
       return `<div class="opt-row ${i === 0 ? 'active' : ''}" data-tid="${tid}" data-idx="${i}">
         <span>${desc}</span><span style="color:var(--stone-500)">${o.from_m != null ? Math.round(o.from_m) + ' m' : ''}</span>
       </div>`;
@@ -927,16 +927,16 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
       `<div style="margin-top:6px"><b>${esc(s.title)}</b> (${Number(s.ms).toFixed(1)} ms)<pre>${esc(s.cypher)}</pre></div>`
     ).join('');
     const toolsHtml = (toolCalls || []).length
-      ? `<div style="margin-bottom:6px"><b>Outils appelés :</b> ${toolCalls.map((t) => `<code>${esc(t.name)}(${esc(JSON.stringify(t.args))})</code>`).join(' ')}</div>`
+      ? `<div style="margin-bottom:6px"><b>Tool calls:</b> ${toolCalls.map((t) => `<code>${esc(t.name)}(${esc(JSON.stringify(t.args))})</code>`).join(' ')}</div>`
       : '';
 
     cardHtml = `<div class="turn-card">
       <div class="turn-card-head">
-        <span>Parcours trouvé</span>
+        <span>Matched workout</span>
         <div class="btn-row">
-          <button type="button" class="pill-btn" data-show-tid="${tid}">Afficher</button>
-          ${wk && wk.full_line && wk.full_line.length ? `<button type="button" class="pill-btn primary" data-full-gpx="${tid}">Séance .gpx</button>` : ''}
-          ${main.line && main.line.length ? `<button type="button" class="pill-btn" data-seg-gpx="${tid}">Bloc .gpx</button>` : ''}
+          <button type="button" class="pill-btn" data-show-tid="${tid}">Show</button>
+          ${wk && wk.full_line && wk.full_line.length ? `<button type="button" class="pill-btn primary" data-full-gpx="${tid}">Full .gpx</button>` : ''}
+          ${main.line && main.line.length ? `<button type="button" class="pill-btn" data-seg-gpx="${tid}">Segment .gpx</button>` : ''}
         </div>
       </div>
       <div class="turn-card-body">
@@ -961,15 +961,15 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
   li.className = 'turn-model';
   li.innerHTML = `
     <div class="turn-meta">
-      <span>Coach repeats</span>
+      <span>repeats coach</span>
       <span>${esc(modeLabel || '')}</span>
     </div>
     ${answer ? `<div class="md-body">${renderMarkdown(answer)}</div>` : ''}
     ${cardHtml}
     <div class="followups">
-      <button type="button" class="followup-chip" data-followup="Plutôt des blocs de 600 m au même endroit">↻ Plutôt 600 m</button>
-      <button type="button" class="followup-chip" data-followup="Finalement sur surface souple en parc">🌿 Sur terre / parc</button>
-      <button type="button" class="followup-chip" data-followup="Passe en séance de 6 côtes au même endroit">⛰️ 6 côtes ici</button>
+      <button type="button" class="followup-chip" data-followup="Switch to 600 m blocks in the same area">Switch to 600 m</button>
+      <button type="button" class="followup-chip" data-followup="Prefer soft park trails instead">Soft park trails</button>
+      <button type="button" class="followup-chip" data-followup="Switch to 6 hill repeats in the same area">6 hill repeats here</button>
     </div>
   `;
   $('turns').appendChild(li);
@@ -1038,7 +1038,7 @@ async function runCoach(promptText, reset = false) {
   }
   $('prompt').value = '';
   appendUserTurn(prompt);
-  setWorking(appMode === 'local' ? 'Le Coach interroge le graphe Relate…' : 'Exécution Cypher dans ton navigateur…');
+  setWorking(appMode === 'local' ? 'Querying the Relate graph...' : 'Running Cypher in your browser...');
   try {
     if (appMode === 'local') {
       const apiKey = $('gemini-key').value.trim();
@@ -1048,12 +1048,12 @@ async function runCoach(promptText, reset = false) {
         body: JSON.stringify({ prompt, api_key: apiKey || undefined, session_id: sessionId || undefined }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Échec de la requête Coach');
+      if (!res.ok) throw new Error(data.error || 'Coach request failed');
       sessionId = data.session_id || sessionId;
       appendModelTurn({
         answer: data.answer,
         toolCalls: data.tool_calls,
-        modeLabel: data.mode === 'gemini-adk' ? `Gemini ADK · ${data.model}` : 'Mode local (sans clé API)',
+        modeLabel: data.mode === 'gemini-adk' ? `Gemini ADK · ${data.model}` : 'Local parser (no API key)',
         plan: data.plan,
       });
     } else if (worker) {
@@ -1080,17 +1080,17 @@ async function runDirectSearch() {
   showError('');
   $('filter-drawer').classList.remove('open');
   $('toggle-filters').classList.remove('active');
-  appendUserTurn(`Recherche directe : ${kind} (${length} m) vers ${where}`);
-  setWorking('Recherche dans le graphe Relate…');
+  appendUserTurn(`Direct search: ${kind} (${length} m) near ${where}`);
+  setWorking('Querying Relate graph...');
   try {
     if (appMode === 'local') {
       const qs = new URLSearchParams({ where, kind, length: String(length), lit: String(lit), surface });
       const res = await fetch(`/api/session?${qs}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Recherche échouée');
+      if (!res.ok) throw new Error(data.error || 'Search failed');
       appendModelTurn({
         answer: (data.evidence || []).join(' · '),
-        modeLabel: 'Graphe Relate direct',
+        modeLabel: 'Direct Relate graph',
         plan: data,
       });
     } else if (worker) {
@@ -1114,7 +1114,7 @@ let zoneResolver = null;
 function switchBrowserZone(zone) {
   return new Promise((resolve) => {
     zoneResolver = resolve;
-    $('mode-pill').textContent = `Chargement ${zone}…`;
+    $('mode-pill').textContent = `Loading ${zone}...`;
     worker.postMessage({ cmd: 'load_zone', zone });
   });
 }
@@ -1123,19 +1123,19 @@ function startWasmMode() {
   appMode = 'wasm';
   $('zone-bar').classList.add('visible');
   $('mode-pill').className = 'mode-badge wasm';
-  $('mode-pill').textContent = 'Chargement…';
+  $('mode-pill').textContent = 'Loading...';
   worker = new Worker('./worker.js', { type: 'module' });
   worker._zone = 'centre';
   worker.onmessage = ({ data }) => {
     if (data.type === 'fatal') {
-      $('mode-pill').textContent = 'Erreur';
-      showError(`Relate n'a pas pu démarrer : ${data.error}`);
+      $('mode-pill').textContent = 'Error';
+      showError(`Relate failed to start: ${data.error}`);
       setWorking('');
       return;
     }
     if (data.type === 'ready') {
       worker._zone = data.zone;
-      $('mode-pill').textContent = `Navigateur · ${data.junctions.toLocaleString()} nœuds`;
+      $('mode-pill').textContent = `Browser · ${data.junctions.toLocaleString()} nodes`;
       $('z-centre').classList.toggle('active', data.zone === 'centre');
       $('z-mirail').classList.toggle('active', data.zone === 'mirail');
       networkLayer.clearLayers();
@@ -1153,9 +1153,9 @@ function startWasmMode() {
     const pc = worker._pendingCoach;
     worker._pendingCoach = null;
     appendModelTurn({
-      answer: pc ? `Parcours calculé directement dans ton navigateur (${pc.kind}, cible ${pc.length} m) sans serveur.` : (data.plan.evidence || []).join(' · '),
+      answer: pc ? `Computed directly in your browser via Relate (${pc.kind}, target ${pc.length} m) with zero server.` : (data.plan.evidence || []).join(' · '),
       toolCalls: pc ? [{ name: 'plan_session', args: { where: pc.where, kind: pc.kind, length_m: pc.length } }] : null,
-      modeLabel: 'Relate navigateur (zéro serveur)',
+      modeLabel: 'Browser Relate (zero server)',
       plan: data.plan,
     });
   };
@@ -1246,7 +1246,7 @@ async function boot() {
       const info = await res.json();
       appMode = 'local';
       $('mode-pill').className = 'mode-badge local';
-      $('mode-pill').textContent = info.has_gemini_key ? 'Gemini ADK · 94k nœuds' : `Local · ${info.junctions.toLocaleString()} nœuds`;
+      $('mode-pill').textContent = info.has_gemini_key ? 'Gemini ADK · 94k nodes' : `Local · ${info.junctions.toLocaleString()} nodes`;
       const p = new URLSearchParams(location.search);
       if (p.get('q')) runCoach(p.get('q'), true);
       return;
