@@ -215,7 +215,7 @@ async def ask_coach(store: str, prompt: str, api_key: str | None = None,
     """Answer a runner's request using Google ADK + Gemini or the multi-turn local fallback."""
     sid = session_id or uuid.uuid4().hex
     key = (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-    chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash-lite").strip()
+    chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     prev = _LOCAL_SESSIONS.get(sid)
     parsed = parse_workout_prompt(prompt, previous=prev)
     _LOCAL_SESSIONS[sid] = parsed

@@ -31,7 +31,7 @@ def main(argv=None):
 
     p_coach = sub.add_parser("coach", help="ask the AI coach in natural language")
     p_coach.add_argument("prompt", help="workout request in French or English")
-    p_coach.add_argument("--model", default="gemini-2.5-flash")
+    p_coach.add_argument("--model", default="gemini-3.5-flash-lite")
     p_coach.add_argument("--gpx", help="write the chosen segment as a GPX file")
 
     p = sub.add_parser("place", help="resolve a place or street name")
