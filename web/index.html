@@ -189,13 +189,12 @@
     width: 100%;
     height: 295px;
     flex-shrink: 0;
-    margin-bottom: 20px;
-    border-bottom: 1px solid var(--stone-200);
+    margin-bottom: 0;
   }
   .runner-mover {
     position: absolute;
     left: 0;
-    bottom: -4px;
+    bottom: 0;
     width: 245px;
     height: 290px;
     will-change: transform;
@@ -221,7 +220,7 @@
     .intro-facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .intro-fact { padding: 9px 10px; }
     .intro-fact-val { font-size: 16px; }
-    .runner-lane { height: 195px; margin-bottom: 14px; }
+    .runner-lane { height: 195px; }
     .runner-mover { width: 165px; height: 195px; }
   }
   .shell {
@@ -781,27 +780,38 @@
 
     <div id="runner-lane" class="runner-lane" aria-hidden="true">
       <div id="runner-mover" class="runner-mover">
-        <svg id="runner-svg" class="runner-svg" viewBox="-46 -52 96 104" role="img" aria-label="2D runner striding across the page">
+        <svg id="runner-svg" class="runner-svg" viewBox="-48 -52 96 104" preserveAspectRatio="xMidYMax meet" role="img" aria-label="2D runner striding across the page">
+          <ellipse id="runner-shadow" cx="2" cy="50.6" rx="20" ry="1.3" fill="#0f766e" opacity="0.14"/>
           <g id="runner-rig" transform="translate(0, 0)">
-            <g id="runner-back" opacity="0.52" stroke="#85bfb6" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path id="back-leg-thigh" d="" stroke-width="7.4"/>
-              <path id="back-leg-shin" d="" stroke-width="5.6"/>
-              <path id="back-leg-foot" d="" stroke-width="4.4"/>
-              <path id="back-arm-upper" d="" stroke-width="5.4"/>
-              <path id="back-arm-fore" d="" stroke-width="4.4"/>
+            <g id="runner-back" opacity="0.52" fill="#79b3aa">
+              <path id="back-arm-upper" d=""/>
+              <path id="back-arm-fore" d=""/>
+              <path id="back-arm-hand" d=""/>
+              <path id="back-leg-thigh" d=""/>
+              <path id="back-leg-shin" d=""/>
+              <path id="back-leg-short" d="" fill="#617a76"/>
+              <path id="back-leg-shoe" d="" fill="#54857e"/>
+              <path id="back-leg-sole" d="" fill="#ddebe8"/>
             </g>
 
-            <g id="runner-torso" fill="#0f766e" stroke="#0f766e" stroke-linecap="round" stroke-linejoin="round">
-              <path id="torso-body" d="M -3.6 1 L 3.6 1 L 10.6 -25 L 2 -26 Z"/>
-              <circle id="runner-head" cx="11.2" cy="-35.5" r="6.5" stroke="none"/>
+            <g id="runner-torso">
+              <path id="torso-neck" d="M 4.4 -22.8 C 5.4 -26.2 6.0 -29.2 6.4 -32.6 L 11.0 -31.8 C 10.4 -28.4 9.8 -25.4 9.6 -22.4 Z" fill="#0a4f4a"/>
+              <path id="torso-head" d="M 6.4 -30.2 C 4.5 -33.2 4.7 -38.8 7.8 -41.4 C 10.4 -43.3 14.2 -42.3 15.6 -39.2 C 16.4 -37.4 16.4 -35.0 15.7 -33.3 C 15.0 -31.6 13.5 -30.5 11.4 -30.2 C 9.8 -30.0 8.0 -29.9 6.4 -30.2 Z" fill="#0a4f4a"/>
+              <path id="torso-hair" d="M 5.4 -34.6 C 4.4 -37.8 5.6 -41.4 9.1 -42.5 C 11.6 -43.2 14.1 -42.1 15.3 -39.9 C 13.4 -40.7 11.0 -40.2 9.0 -38.6 C 7.2 -37.2 6.2 -35.8 5.4 -34.6 Z" fill="#073632"/>
+              <path id="torso-shorts" d="M -4.2 -5.0 C -5.4 -2.2 -5.4 2.2 -3.0 4.2 C -0.4 5.4 3.4 4.8 4.8 2.2 C 5.6 0.2 5.2 -2.6 4.2 -4.8 Z" fill="#1c1917"/>
+              <path id="torso-singlet" d="M -4.0 -4.2 C -3.4 -10.5 -2.2 -16.8 0.2 -21.8 C 1.4 -24.2 3.0 -25.6 5.4 -25.8 L 9.8 -24.4 C 11.4 -21.2 11.2 -16.8 9.2 -12.6 C 7.4 -9.0 5.4 -6.4 4.2 -4.0 Z" fill="#0f766e"/>
+              <path id="torso-stripe" d="M 1.4 -4.2 C 3.4 -10.0 5.4 -16.5 7.4 -24.8 L 9.8 -24.4 C 11.2 -21.0 10.8 -16.8 9.0 -12.6 C 7.2 -9.0 5.3 -6.4 4.2 -4.0 Z" fill="#14b8a6" opacity="0.32"/>
             </g>
 
-            <g id="runner-front" stroke="#073632" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <path id="front-leg-thigh" d="" stroke-width="8.0"/>
-              <path id="front-leg-shin" d="" stroke-width="6.0"/>
-              <path id="front-leg-foot" d="" stroke-width="4.8"/>
-              <path id="front-arm-upper" d="" stroke-width="5.8"/>
-              <path id="front-arm-fore" d="" stroke-width="4.8"/>
+            <g id="runner-front" opacity="1" fill="#083834">
+              <path id="front-leg-thigh" d=""/>
+              <path id="front-leg-shin" d=""/>
+              <path id="front-leg-short" d="" fill="#1c1917"/>
+              <path id="front-leg-shoe" d="" fill="#0f766e"/>
+              <path id="front-leg-sole" d="" fill="#f5f5f4" stroke="#073632" stroke-width="0.5" stroke-linejoin="round"/>
+              <path id="front-arm-upper" d=""/>
+              <path id="front-arm-fore" d=""/>
+              <path id="front-arm-hand" d=""/>
             </g>
           </g>
         </svg>
@@ -2143,14 +2153,98 @@ function initScrollRunner() {
   const lane = $('runner-lane');
   const mover = $('runner-mover');
   const rig = $('runner-rig');
+  const torso = $('runner-torso');
+  const shadow = $('runner-shadow');
   if (!hero || !lane || !mover || !rig) return;
 
   const setPath = (id, d) => { const el = $(id); if (el) el.setAttribute('d', d); };
+  const f1 = (v) => v.toFixed(1);
 
-  function solveLeg(phase, prefix) {
+  function taperedLimb(x1, y1, x2, y2, r1, r2, frontBulge = 0, backBulge = 0, tF = 0.42, tB = 0.36) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = uy;
+    const ny = -ux;
+
+    const p1fX = x1 + nx * r1, p1fY = y1 + ny * r1;
+    const p2fX = x2 + nx * r2, p2fY = y2 + ny * r2;
+    const p2bX = x2 - nx * r2, p2bY = y2 - ny * r2;
+    const p1bX = x1 - nx * r1, p1bY = y1 - ny * r1;
+
+    const rMidF = r1 + (r2 - r1) * tF + frontBulge;
+    const rMidB = r1 + (r2 - r1) * tB + backBulge;
+    const cfX = x1 + dx * tF + nx * rMidF;
+    const cfY = y1 + dy * tF + ny * rMidF;
+    const cbX = x1 + dx * tB - nx * rMidB;
+    const cbY = y1 + dy * tB - ny * rMidB;
+
+    return (
+      `M ${f1(p1fX)} ${f1(p1fY)} ` +
+      `Q ${f1(cfX)} ${f1(cfY)} ${f1(p2fX)} ${f1(p2fY)} ` +
+      `A ${f1(r2)} ${f1(r2)} 0 0 1 ${f1(p2bX)} ${f1(p2bY)} ` +
+      `Q ${f1(cbX)} ${f1(cbY)} ${f1(p1bX)} ${f1(p1bY)} ` +
+      `A ${f1(r1)} ${f1(r1)} 0 0 1 ${f1(p1fX)} ${f1(p1fY)} Z`
+    );
+  }
+
+  function buildShortLeg(x1, y1, x2, y2, r1, r2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = uy;
+    const ny = -ux;
+
+    const p1fX = x1 + nx * r1, p1fY = y1 + ny * r1;
+    const p2fX = x2 + nx * r2, p2fY = y2 + ny * r2;
+    const p2bX = x2 - nx * r2, p2bY = y2 - ny * r2;
+    const p1bX = x1 - nx * r1, p1bY = y1 - ny * r1;
+    const hemMidX = x2 + ux * 0.9;
+    const hemMidY = y2 + uy * 0.9;
+
+    return (
+      `M ${f1(p1fX)} ${f1(p1fY)} ` +
+      `L ${f1(p2fX)} ${f1(p2fY)} ` +
+      `Q ${f1(hemMidX)} ${f1(hemMidY)} ${f1(p2bX)} ${f1(p2bY)} ` +
+      `L ${f1(p1bX)} ${f1(p1bY)} ` +
+      `A ${f1(r1)} ${f1(r1)} 0 0 1 ${f1(p1fX)} ${f1(p1fY)} Z`
+    );
+  }
+
+  function buildShoe(ax, ay, footAng) {
+    const ux = Math.sin(footAng);
+    const uy = Math.cos(footAng);
+    const dnx = -uy;
+    const dny = ux;
+    let maxY = ay;
+    const pt = (u, v) => {
+      const px = ax + u * ux + v * dnx;
+      const py = ay + u * uy + v * dny;
+      if (py > maxY) maxY = py;
+      return `${f1(px)} ${f1(py)}`;
+    };
+    const upper =
+      `M ${pt(-2.0, -1.9)} ` +
+      `C ${pt(-3.3, -0.7)} ${pt(-3.5, 1.3)} ${pt(-2.8, 2.2)} ` +
+      `L ${pt(7.6, 2.0)} ` +
+      `C ${pt(9.1, 1.7)} ${pt(9.2, 0.3)} ${pt(7.6, -0.4)} ` +
+      `C ${pt(5.0, -1.3)} ${pt(3.0, -1.7)} ${pt(1.8, -2.1)} Z`;
+    const sole =
+      `M ${pt(-2.9, 2.1)} ` +
+      `L ${pt(-2.6, 3.4)} ` +
+      `L ${pt(6.5, 3.2)} ` +
+      `C ${pt(8.1, 3.0)} ${pt(9.0, 2.3)} ${pt(9.1, 1.4)} ` +
+      `L ${pt(7.6, 2.0)} Z`;
+    return { upper, sole, maxY };
+  }
+
+  function solveLeg(phase, prefix, scale = 1) {
     const thighLen = 21.5;
     const shinLen = 20.5;
-    const footLen = 7.5;
     const thighAng = 0.08 + 0.74 * Math.cos(phase);
     const kneeBend = 0.24 + 1.24 * Math.pow(Math.max(0, -Math.sin(phase)), 1.35) + 0.16 * Math.max(0, Math.cos(phase));
     const shinAng = thighAng - kneeBend;
@@ -2158,27 +2252,38 @@ function initScrollRunner() {
     const ky = Math.cos(thighAng) * thighLen;
     const ax = kx + Math.sin(shinAng) * shinLen;
     const ay = ky + Math.cos(shinAng) * shinLen;
-    const footAng = shinAng + 1.28;
-    const fx = ax + Math.sin(footAng) * footLen;
-    const fy = ay + Math.cos(footAng) * footLen;
-    setPath(`${prefix}-leg-thigh`, `M 0 0 L ${kx.toFixed(1)} ${ky.toFixed(1)}`);
-    setPath(`${prefix}-leg-shin`, `M ${kx.toFixed(1)} ${ky.toFixed(1)} L ${ax.toFixed(1)} ${ay.toFixed(1)}`);
-    setPath(`${prefix}-leg-foot`, `M ${ax.toFixed(1)} ${ay.toFixed(1)} L ${fx.toFixed(1)} ${fy.toFixed(1)}`);
+
+    const footPitch = 1.30 + 0.22 * Math.cos(phase) - 0.16 * Math.max(0, -Math.sin(phase));
+    const footAng = shinAng + footPitch;
+
+    setPath(`${prefix}-leg-thigh`, taperedLimb(0, 0, kx, ky, 4.7 * scale, 3.25 * scale, 0.85 * scale, 0.45 * scale, 0.42, 0.36));
+    setPath(`${prefix}-leg-shin`, taperedLimb(kx, ky, ax, ay, 3.15 * scale, 1.85 * scale, 0.15 * scale, 1.55 * scale, 0.48, 0.34));
+    setPath(`${prefix}-leg-short`, buildShortLeg(0, -0.4, kx * 0.46, ky * 0.46, 5.1 * scale, 4.6 * scale));
+
+    const shoe = buildShoe(ax, ay, footAng);
+    setPath(`${prefix}-leg-shoe`, shoe.upper);
+    setPath(`${prefix}-leg-sole`, shoe.sole);
+    return shoe.maxY;
   }
 
-  function solveArm(phase, prefix) {
-    const sx = 6.2, sy = -22.5;
-    const upperLen = 14.5;
-    const foreLen = 13.0;
+  function solveArm(phase, prefix, scale = 1) {
+    const sx = 6.0 + Math.cos(phase) * 0.85;
+    const sy = -21.2;
+    const upperLen = 14.0;
+    const foreLen = 12.4;
     const upperAng = -0.10 + 0.74 * Math.cos(phase);
-    const elbowBend = 1.35 + 0.35 * Math.cos(phase);
+    const elbowBend = 1.38 + 0.34 * Math.cos(phase);
     const foreAng = upperAng + elbowBend;
     const ex = sx + Math.sin(upperAng) * upperLen;
     const ey = sy + Math.cos(upperAng) * upperLen;
     const hx = ex + Math.sin(foreAng) * foreLen;
     const hy = ey + Math.cos(foreAng) * foreLen;
-    setPath(`${prefix}-arm-upper`, `M ${sx} ${sy} L ${ex.toFixed(1)} ${ey.toFixed(1)}`);
-    setPath(`${prefix}-arm-fore`, `M ${ex.toFixed(1)} ${ey.toFixed(1)} L ${hx.toFixed(1)} ${hy.toFixed(1)}`);
+    const fx = hx + Math.sin(foreAng - 0.14) * 2.8;
+    const fy = hy + Math.cos(foreAng - 0.14) * 2.8;
+
+    setPath(`${prefix}-arm-upper`, taperedLimb(sx, sy, ex, ey, 2.95 * scale, 2.3 * scale, 0.4 * scale, 0.35 * scale, 0.45, 0.45));
+    setPath(`${prefix}-arm-fore`, taperedLimb(ex, ey, hx, hy, 2.25 * scale, 1.45 * scale, 0.25 * scale, 0.25 * scale, 0.36, 0.36));
+    setPath(`${prefix}-arm-hand`, taperedLimb(hx, hy, fx, fy, 1.45 * scale, 1.3 * scale, 0.25, 0.2, 0.5, 0.5));
   }
 
   function renderFrame(p) {
@@ -2189,17 +2294,27 @@ function initScrollRunner() {
     const endX = Math.max(startX + 120, Math.round(laneW - moverW - Math.max(12, laneW * 0.03)));
     const x = startX + clamped * (endX - startX);
     const phi = 0.45 + clamped * 6.5 * Math.PI;
-    const bounce = -Math.abs(Math.sin(phi)) * 4.5;
 
-    mover.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
-    rig.setAttribute('transform', `translate(0, ${(6 + bounce).toFixed(1)})`);
-    rig.dataset.x = x.toFixed(1);
+    const frontMaxY = solveLeg(phi, 'front', 1.0);
+    solveArm(phi + Math.PI, 'front', 1.0);
+    const backMaxY = solveLeg(phi + Math.PI, 'back', 0.94);
+    solveArm(phi, 'back', 0.94);
+
+    // Anchor lowest sole to the horizon line at foot strike and lift cleanly during flight.
+    const lowestY = Math.max(frontMaxY, backMaxY);
+    const flight = Math.pow(Math.abs(Math.sin(phi)), 2.2);
+    const rigY = 51.4 - lowestY - flight * 3.8;
+    const pitch = Math.sin(phi * 2) * 1.4;
+
+    mover.style.transform = `translate3d(${f1(x)}px, 0, 0)`;
+    rig.setAttribute('transform', `translate(0, ${f1(rigY)})`);
+    if (torso) torso.setAttribute('transform', `rotate(${pitch.toFixed(2)})`);
+    if (shadow) {
+      shadow.setAttribute('rx', f1(21.5 - flight * 5.2));
+      shadow.setAttribute('opacity', (0.15 - flight * 0.06).toFixed(2));
+    }
+    rig.dataset.x = f1(x);
     rig.dataset.progress = clamped.toFixed(3);
-
-    solveLeg(phi, 'front');
-    solveArm(phi + Math.PI, 'front');
-    solveLeg(phi + Math.PI, 'back');
-    solveArm(phi, 'back');
   }
 
   let rafPending = false;

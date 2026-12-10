@@ -78,7 +78,8 @@ def main() -> None:
             depth_ok = page.evaluate("""() => {
               const f = document.getElementById('runner-front');
               const b = document.getElementById('runner-back');
-              return f && b && f.getAttribute('stroke') !== b.getAttribute('stroke') && Number(b.getAttribute('opacity')) < 0.7;
+              const s = document.getElementById('runner-shadow');
+              return f && b && s && f.getAttribute('fill') !== b.getAttribute('fill') && Number(b.getAttribute('opacity')) < 0.7;
             }""")
             assert depth_ok, "Runner front/back limb intensity contrast missing"
             travel = page.evaluate("document.getElementById('intro-hero').offsetHeight - window.innerHeight")
