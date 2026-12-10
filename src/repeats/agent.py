@@ -211,10 +211,11 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict) -> str:
 
 
 async def ask_coach(store: str, prompt: str, api_key: str | None = None,
-                    model: str = "gemini-2.5-flash", session_id: str | None = None) -> dict:
+                    model: str | None = None, session_id: str | None = None) -> dict:
     """Answer a runner's request using Google ADK + Gemini or the multi-turn local fallback."""
     sid = session_id or uuid.uuid4().hex
     key = (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+    chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash-lite").strip()
     prev = _LOCAL_SESSIONS.get(sid)
     parsed = parse_workout_prompt(prompt, previous=prev)
     _LOCAL_SESSIONS[sid] = parsed
@@ -223,7 +224,7 @@ async def ask_coach(store: str, prompt: str, api_key: str | None = None,
         return _run_local_fallback(store, prompt, parsed, sid)
 
     try:
-        return await _run_gemini_adk(store, prompt, key, model, parsed, sid)
+        return await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid)
     except Exception as exc:
         fallback = _run_local_fallback(store, prompt, parsed, sid)
         fallback["llm_error"] = f"{type(exc).__name__}: {exc}"
@@ -334,8 +335,15 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         })
         return slim({k: v for k, v in full.items() if k != "trace"})
 
-    prev_key = os.environ.get("GEMINI_API_KEY")
-    os.environ["GEMINI_API_KEY"] = api_key
+    # Vertex AI Express Mode keys start with "AQ." and require GOOGLE_GENAI_USE_VERTEXAI=TRUE.
+    prev_env = {k: os.environ.get(k) for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI")}
+    if api_key.startswith("AQ."):
+        os.environ["GOOGLE_API_KEY"] = api_key
+        os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "TRUE"
+        os.environ.pop("GEMINI_API_KEY", None)
+    else:
+        os.environ["GEMINI_API_KEY"] = api_key
+        os.environ.pop("GOOGLE_GENAI_USE_VERTEXAI", None)
     try:
         agent = LlmAgent(
             name="repeats_coach",
@@ -358,10 +366,11 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
                     if getattr(part, "text", None) and event.is_final_response():
                         answer_parts.append(part.text)
     finally:
-        if prev_key is None:
-            os.environ.pop("GEMINI_API_KEY", None)
-        else:
-            os.environ["GEMINI_API_KEY"] = prev_key
+        for k, v in prev_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
     plan = captured["plan"]
     if plan is None:
