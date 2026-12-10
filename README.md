@@ -1,8 +1,12 @@
 # repeats
 
+[![CI](https://github.com/statickzz/repeats/actions/workflows/ci.yml/badge.svg)](https://github.com/statickzz/repeats/actions/workflows/ci.yml)
+[![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-ea580c)](https://statickzz.github.io/repeats/)
+
 Where to run today's workout: a local graph of the city that finds the right place for intervals, hill repeats, and traffic-light-free long runs — for runners and AI agents.
 
 > Built for the **Relate by Neo4j Hackathon** (*Theme: "Context, Connected"*).
+> **Try it now with zero install:** [statickzz.github.io/repeats](https://statickzz.github.io/repeats/) (runs Relate directly inside your browser tab).
 
 ![repeats web interface showing a 974 m car-free flat interval stretch along the Quai des Chartrons in Bordeaux](docs/screenshot.png)
 
