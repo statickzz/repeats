@@ -4,7 +4,7 @@
 [![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-0f766e)](https://statickzz.github.io/repeats/)
 [![Judges Guide](https://img.shields.io/badge/For%20Judges-1%20min%20Guide-1c1917)](JUDGES.md)
 
-repeats tells a runner where to do today's session. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and long runs without traffic lights, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app, an AI coach, and an MCP server for AI agents.
+repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and long runs without traffic lights, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
 
 Built for the Relate by Neo4j Hackathon. [JUDGES.md](JUDGES.md) gives 1-, 5-, and 10-minute verification paths.
 
@@ -20,7 +20,7 @@ Route planners draw a route from A to B. A runner following a training plan asks
 - **Intervals** need a flat, continuous stretch with no traffic light and no road crossing. For example, `4x4 min at 4:15/km` needs about 941 m.
 - **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for.
 - **Long runs** should avoid traffic lights. From Jardin du Luxembourg, repeats finds a route with 0 traffic lights, where a classic shortest path crosses 32.
-- **Graph X-Ray** runs live Cypher over `(:Block)-[:LINK {signal: true}]-(:Block)` to show the largest uninterrupted running areas and the single traffic lights that split them. In Paris, one signal separates a 35.8 km corridor from a 4.1 km one; in Bordeaux, one signal separates 17.0 km from 3.5 km.
+- **Graph X-Ray** groups uninterrupted segments into connected areas and finds the traffic lights between them, with one live Cypher query over `(:Block)-[:LINK {signal: true}]-(:Block)`. In Paris, the light on Rue de Crimée at the end of the Bassin de la Villette separates 4.1 km of canal paths from the 35.8 km network around Parc de la Villette ([For cities](#for-cities)).
 - **The Cypher console** runs read-only Cypher against the active city graph or the runner memory graph (`runner_memory.rl` locally, `opfs://repeats-memory` in the browser), with preset queries.
 - **The coach's memory** keeps preferences such as "I run at night on lit paths" or "I prefer soft park trails", excludes places the runner wants to avoid, and logs workouts across sessions in a writable Relate graph.
 
@@ -128,6 +128,20 @@ python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly 
 | `(:Place)`, `[:IN_PLACE]`, `[:NEAR]` | Parks, woods, sports grounds, and quarters, plus proximity links |
 | `(:Water)`, `(:Toilet)`, `(:TramStop)`, `(:Track)` | Runner amenities and athletics tracks attached via `[:AT]` |
 | `(:Runner)`, `(:Preference)`, `(:AvoidedSpot)`, `(:WorkoutLog)` | Persistent runner memory graph updated by the AI coach |
+
+## For cities
+
+Graph X-Ray also shows a city which traffic lights split its longest uninterrupted areas for walking and running. Each row below is one light and the two areas it separates. A footbridge, an underpass, or pedestrian priority at that crossing would join them into the length in the last column.
+
+| City | Traffic light | Larger area | Smaller area | Joined |
+|---|---|---|---|---|
+| Paris | Rue de Crimée, at the end of the Bassin de la Villette | 35.8 km around Parc de la Villette and the Canal de l'Ourcq | 4.1 km along the Bassin de la Villette | 39.9 km |
+| Paris | Rue de l'Amiral de Coligny, by the Louvre | 28.1 km along the Seine, from Parc de Bercy to the Tuileries | 2.8 km in the Louvre courtyards | 30.9 km |
+| Paris | Quai de l'Archevêché, behind Notre-Dame | 28.1 km along the Seine | 2.2 km around Notre-Dame | 30.3 km |
+| Bordeaux | Quai des Queyries, at Allée Serr | 17.0 km on both banks of the Garonne, linked by Pont de Pierre and Pont Jacques Chaban-Delmas | 3.5 km in Parc aux Angéliques | 20.5 km |
+| Bordeaux | Quai Deschamps, at Rue de la Garonne | 13.9 km on the right bank, from Parc des Berges to Pont Simone-Veil | 1.5 km | 15.4 km |
+
+These figures come from the OpenStreetMap data in the graph. They show where one crossing matters most for people on foot, as a starting point for a city or a local association.
 
 ## Build another city
 
