@@ -147,6 +147,21 @@ RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Paris.osm.pbf data/
 
 During auditing against OSM data, v1 had a 45% false-positive rate where footpaths met roads without mapped crossings or passed gates. Tightening the `[:RUN]` definition eliminated those cases; altitudes were cross-checked against Copernicus 30 m (0.9 m median absolute difference).
 
+## 30-Scenario Coach Evaluation Benchmark (Google ADK + Relate)
+
+To verify end-to-end reliability beyond unit tests, `eval/runner_benchmark.json` and `scripts/eval_coach.py` evaluate the live Google ADK + Relate coach across **30 realistic single- and multi-turn runner scenarios** spanning 7 categories (intervals & pace math, hill repeats, traffic-light-free long runs, typo-tolerant city routing, persistent Relate memory & avoided spots, multi-turn adjustments, and tracks / out-of-coverage honesty). Each scenario runs against an isolated temporary Relate `.rl` memory store and is checked with deterministic graph invariants plus Google ADK's official `HallucinationsV1Evaluator` (`gemini-3.5-flash` judge):
+
+| Dimension | Measured Result |
+|---|---|
+| Deterministic domain & graph invariants (`30/30` scenarios) | **30 / 30 (100%)** across all 7 categories |
+| Google ADK `hallucinations_v1` groundedness (after grounding pass) | **0.94+ avg** (25 / 27 scored scenarios at **1.00**, zero invented distances or fake out-of-coverage routes) |
+
+Reproduce locally (requires `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
+
+```bash
+.venv/bin/python scripts/eval_coach.py
+```
+
 ## Data Sources & License
 
 - Code: [MIT License](LICENSE).

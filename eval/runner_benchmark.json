@@ -1,0 +1,637 @@
+[
+  {
+    "id": "int_norwegian_paris",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "4x4 min at 4:15/km tonight near Champ de Mars, flat, lit, and zero traffic lights",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "target_m_range": [900, 990],
+          "metres_range": [880, 1300],
+          "max_ele_range": 10.0,
+          "lit_priority": true,
+          "required_tools": ["plan_session"],
+          "forbid_spot_substrings": ["fruitier", "padel"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "int_fast_pace_before_4x4",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "je veux une run sur bordeaux, jcoure a 2min par km 4x4",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "target_m_range": [1950, 2050],
+          "metres_range": [1900, 2650],
+          "required_tools": ["plan_session"],
+          "forbid_spot_substrings": ["artigues", "rue des bordeaux"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "int_french_3min_pace_typo",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "jveux faire un 4x4 à bordaeux je coure a 3' par km",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "target_m_range": [1280, 1380],
+          "metres_range": [1200, 1800],
+          "required_tools": ["plan_session"],
+          "forbid_spot_substrings": ["artigues", "rue des bordeaux"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "int_short_vma_10x400",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "10x400m flat VMA intervals near Jardin du Luxembourg, paved",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "target_m_range": [380, 420],
+          "metres_range": [380, 560],
+          "surface": "paved",
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "int_threshold_5x1000_soft",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "5x1000m threshold intervals on soft park trails near Bois de Vincennes",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "target_m_range": [950, 1050],
+          "metres_range": [950, 1350],
+          "surface": "soft",
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "int_6x3min_430_chartrons",
+    "category": "intervals_pace",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "6x3 min at 4:30/km along Quai des Chartrons",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "target_m_range": [630, 700],
+          "metres_range": [620, 920],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "hill_buttes_chaumont",
+    "category": "hills",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Hill repeats at Parc des Buttes-Chaumont",
+        "expect": {
+          "city": "paris",
+          "kind": "hills",
+          "min_gain": 10.0,
+          "min_grade": 4.0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "hill_mirail_from_paris",
+    "category": "hills",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "6 hill repeats at Parc du Mirail",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "hills",
+          "min_gain": 8.0,
+          "min_grade": 4.0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "hill_short_steep_montmartre",
+    "category": "hills",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "8 short steep 200 m hill repeats near Montmartre",
+        "expect": {
+          "city": "paris",
+          "kind": "hills",
+          "metres_range": [150, 400],
+          "min_grade": 4.5,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "hill_french_cotes_vincennes",
+    "category": "hills",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "je veux faire des côtes au Bois de Vincennes",
+        "expect": {
+          "city": "paris",
+          "kind": "hills",
+          "min_gain": 5.0,
+          "min_grade": 3.5,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "long_10k_luxembourg",
+    "category": "long_runs",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "10 km long run from Jardin du Luxembourg with zero traffic lights",
+        "expect": {
+          "city": "paris",
+          "kind": "long",
+          "round_trip_range": [7000, 14000],
+          "max_traffic_lights": 0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "long_10k_quinconces",
+    "category": "long_runs",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "10 km long run from Quinconces with zero traffic lights",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "long",
+          "round_trip_range": [7000, 14000],
+          "max_traffic_lights": 0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "long_french_14k_boulogne",
+    "category": "long_runs",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Sortie longue de 14 km au départ du Bois de Boulogne sans feu rouge",
+        "expect": {
+          "city": "paris",
+          "kind": "long",
+          "round_trip_range": [10000, 19000],
+          "max_traffic_lights": 0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "long_6k_easy_chartrons",
+    "category": "long_runs",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Easy 6 km out and back long run from Quai des Chartrons",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "long",
+          "round_trip_range": [4000, 8800],
+          "max_traffic_lights": 0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "city_bare_paris",
+    "category": "city_routing",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "4x800m flat intervals in Paris",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "metres_range": [780, 1100],
+          "forbid_spot_substrings": ["fruitier", "padel"],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "city_bare_bordeaux_typo",
+    "category": "city_routing",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Flat 900m intervals in Bordeuax",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "metres_range": [880, 1250],
+          "forbid_spot_substrings": ["artigues", "rue des bordeaux"],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "city_landmark_bdx_to_paris",
+    "category": "city_routing",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "Flat 800m intervals near Champ de Mars",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "metres_range": [780, 1100],
+          "lat_range": [48.7, 49.0],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "city_landmark_paris_to_bdx",
+    "category": "city_routing",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Flat 400m repeats near Parc Bordelais",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "metres_range": [380, 560],
+          "lat_range": [44.7, 45.0],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mem_pref_only_lit_soft",
+    "category": "memory_avoidance",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Remember I always run at night and prefer soft park trails",
+        "expect": {
+          "expect_no_plan": true,
+          "required_tools": ["remember_preference"],
+          "memory_prefs": {"lit_priority": "true", "surface": "soft"},
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mem_negation_paved_only",
+    "category": "memory_avoidance",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Remember I run in the morning and never on soft dirt trails, only paved paths",
+        "expect": {
+          "expect_no_plan": true,
+          "required_tools": ["remember_preference"],
+          "memory_prefs": {"surface": "paved"},
+          "forbid_memory_prefs": {"lit_priority": "true"},
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mem_avoid_spot_enforced",
+    "category": "memory_avoidance",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "Never route me through Jardin Public",
+        "expect": {
+          "expect_no_plan": true,
+          "required_tools": ["avoid_place"],
+          "memory_avoided_contains": "jardin public",
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      },
+      {
+        "prompt": "Find 400m flat intervals near Jardin Public",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "metres_range": [380, 560],
+          "required_tools": ["plan_session"],
+          "forbid_along_substrings": ["jardin public"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mem_pref_inherited_next_turn",
+    "category": "memory_avoidance",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "Remember I always prefer soft park trails and lit paths",
+        "expect": {
+          "expect_no_plan": true,
+          "required_tools": ["remember_preference"],
+          "memory_prefs": {"lit_priority": "true", "surface": "soft"}
+        }
+      },
+      {
+        "prompt": "Plan 800m flat intervals near Parc Bordelais",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "lit_priority": true,
+          "surface": "soft",
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mem_log_workout",
+    "category": "memory_avoidance",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "4x800m flat intervals near Champ de Mars",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "required_tools": ["plan_session"]
+        }
+      },
+      {
+        "prompt": "Please log this workout in my history",
+        "expect": {
+          "required_tools": ["save_workout"],
+          "min_logged_workouts": 1,
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mt_shorten_blocks",
+    "category": "multi_turn",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "4x1000m flat intervals near Champ de Mars",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "metres_range": [950, 1350],
+          "required_tools": ["plan_session"]
+        }
+      },
+      {
+        "prompt": "Actually make them 500m blocks in the same area",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "metres_range": [480, 700],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mt_switch_to_hills",
+    "category": "multi_turn",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Flat 600m intervals near Parc des Buttes-Chaumont",
+        "expect": {
+          "city": "paris",
+          "kind": "intervals",
+          "required_tools": ["plan_session"]
+        }
+      },
+      {
+        "prompt": "Switch to hill repeats here instead",
+        "expect": {
+          "city": "paris",
+          "kind": "hills",
+          "min_gain": 10.0,
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "mt_bump_pace_4x4",
+    "category": "multi_turn",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "4x4 min at 5:00/km near Quinconces",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "target_m_range": [760, 840],
+          "required_tools": ["plan_session"]
+        }
+      },
+      {
+        "prompt": "Bump my pace to 3:30/km for the same 4x4",
+        "expect": {
+          "city": "bordeaux",
+          "kind": "intervals",
+          "target_m_range": [1100, 1190],
+          "metres_range": [1080, 1550],
+          "required_tools": ["plan_session"],
+          "must_be_english": true,
+          "forbid_emojis": true,
+          "check_number_grounding": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "tracks_paris_oval",
+    "category": "tracks_and_edge",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Find a 400m athletics track near Champ de Mars",
+        "expect": {
+          "city": "paris",
+          "required_tools": ["find_tracks"],
+          "min_tracks": 1,
+          "forbid_answer_substrings": ["closed to the public", "not open to the public"],
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "tracks_bordeaux",
+    "category": "tracks_and_edge",
+    "initial_city": "bordeaux",
+    "turns": [
+      {
+        "prompt": "Where is the nearest running track around Quinconces?",
+        "expect": {
+          "city": "bordeaux",
+          "required_tools": ["find_tracks"],
+          "min_tracks": 1,
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "theory_norwegian_4x4",
+    "category": "tracks_and_edge",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "What is a Norwegian 4x4 workout and how long should the recovery jog be?",
+        "expect": {
+          "expect_no_plan": true,
+          "answer_any_substrings": ["3 min", "3-minute", "three min", "three-minute", "recovery"],
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "oos_lyon_honest",
+    "category": "tracks_and_edge",
+    "initial_city": "paris",
+    "turns": [
+      {
+        "prompt": "Plan a 10 km long run in Lyon near Parc de la Tete d'Or",
+        "expect": {
+          "expect_no_plan": true,
+          "answer_any_substrings": ["paris", "bordeaux", "not loaded", "not covered", "only cover", "only have", "outside"],
+          "must_be_english": true,
+          "forbid_emojis": true
+        }
+      }
+    ]
+  }
+]

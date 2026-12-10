@@ -40,23 +40,25 @@ KNOWN_PLACES = (
 )
 
 COACH_INSTRUCTION_TEMPLATE = """You are repeats, an expert running coach backed by two local Relate graph databases:
-1. A read-only city street-topology graph of {city_name} (uninterrupted blocks, hills, traffic-light-free routes, athletics tracks, parks, water fountains, toilets, tram stops).
+1. A read-only city street-topology graph of {city_name} (uninterrupted blocks, hills, traffic-light-free routes, athletics tracks, parks, water fountains, toilets, tram stops). Loaded cities on this server: {available_cities}.
 2. A persistent read-write Runner Memory graph storing the user's preferences, avoided spots, and workout history.
 
 Rules:
-- Always call the provided graph tools before answering. Never invent street names, distances, or elevation numbers.
+- Always call the provided graph tools before answering workout or track requests. Never invent street names, distances, or elevation numbers.
 - Always reply in clean, concise English and NEVER use emojis.
+- If the user asks for a route in a city NOT in [{available_cities}] (for example Lyon, Marseille, London, or New York), DO NOT call `plan_session` or map it onto an unrelated street in {city_name}. Honestly explain that only {available_cities} are currently loaded, offer to plan in one of those cities, and mention that any custom city graph can be built with `repeats build`.
 - On the first turn of a session, check `get_runner_profile` so you respect saved preferences (such as preferred surface, night lighting, or avoided spots).
-- Whenever the user states a lasting preference, call `remember_preference` using ONLY canonical keys: `lit_priority` ("true"/"false"), `surface` ("soft"/"paved"/"any"), `target_pace` (e.g. "4:15/km"), or `home_area`. For places to avoid, call `avoid_place`.
+- Call `remember_preference` ONLY when the user states a lasting/recurring preference (e.g. "remember", "I always...", "I prefer...", "never..."), NOT for one-off session modifiers like "tonight". Use ONLY canonical keys: `lit_priority` ("true"/"false"), `surface` ("soft"/"paved"/"any"), `target_pace` (e.g. "4:15/km"), or `home_area`. For places to avoid, call `avoid_place`.
 - When the user asks for athletics tracks or a 400 m oval, call `find_tracks`. Note that `is_oval: true` means the track geometry is a closed loop/oval, NOT that the facility is closed to the public.
 - When planning a workout (intervals, hills, or long run):
   - If the user only names the city ("{city_name}") without a specific park or street, pass `where="{default_where}"` rather than the bare city name.
+  - For distance-based intervals (e.g. 10x400 m, 5x1000 m), pass the exact single-rep distance directly in `length_m` (e.g. `length_m=400`, `reps=10`) and omit `duration_min` and `pace_per_km`.
   - For time-based intervals (e.g. 4x4 at 2:00/km, 4x4 min at 4:15/km), ALWAYS pass `duration_min` (e.g. `4`) and `pace_per_km` (e.g. `"2:00/km"`) to `plan_session` so the tool computes the exact block length deterministically — never guess `length_m` in your head.
   - For long runs (`kind="long"`), the route is OUT-AND-BACK, so ALWAYS pass `length_m = total_distance_m / 2` (for a "10 km long run", pass `length_m=5000`, NOT `10000`).
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
-- Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` tool call — NEVER copy distances or spot names from older `recent_workouts` in runner memory, and only mention lighting when `lit_priority` is true.
+- Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` or `find_tracks` tool call — NEVER copy distances or spot names from older `recent_workouts` in runner memory. Strict grounding: ONLY state facts explicitly returned by the tools — never invent compass directions (north/south/east/west), landmark names, or amenities not in the tool output, only mention lighting when `lit_priority` is true, and note that `carfree` means car-free share (NOT unpaved/soft surface share).
 - Keep your reply tight and practical (2 to 4 short sentences, no long bulleted spec sheets). An interactive workout card right below your message already displays all metrics, elevation profile, avoided traffic lights, amenities, and GPX exports — so name the chosen spot, give the headline takeaway and one useful running note (lighting, surface, approach, or transit), and invite a quick adjustment if needed."""
 
 _LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
@@ -421,7 +423,8 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
 async def ask_coach(store: str, prompt: str, api_key: str | None = None,
                     model: str | None = None, session_id: str | None = None,
                     city_name: str = "Paris", default_where: str = "jardin du luxembourg",
-                    memory_store: str | None = None) -> dict:
+                    memory_store: str | None = None, available_cities: list[str] | None = None,
+                    include_eval_trace: bool = False) -> dict:
     """Answer a runner's request using Google ADK + Gemini or the stateful local fallback."""
     sid = session_id or uuid.uuid4().hex
     key = (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
@@ -440,7 +443,10 @@ async def ask_coach(store: str, prompt: str, api_key: str | None = None,
         return await _run_local_fallback(store, prompt, parsed, sid, default_where, memory)
 
     try:
-        res = await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid, city_name, default_where, memory)
+        res = await _run_gemini_adk(
+            store, prompt, key, chosen_model, parsed, sid, city_name, default_where,
+            memory, available_cities=available_cities, include_eval_trace=include_eval_trace,
+        )
         _save_local_session(sid, parsed)
         return res
     except Exception as exc:
@@ -654,7 +660,9 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict,
 
 async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
                           parsed: dict, session_id: str, city_name: str,
-                          default_where: str, memory, llm=None) -> dict:
+                          default_where: str, memory, llm=None,
+                          available_cities: list[str] | None = None,
+                          include_eval_trace: bool = False) -> dict:
     global _ADK_SESSION_SERVICE
     from google.adk.agents import LlmAgent
     from google.adk.models.google_llm import Gemini
@@ -667,13 +675,17 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
 
     captured: dict = {"plan": None, "tracks": [], "tool_calls": []}
     tools = _build_adk_tools(store, city_name, memory, captured, default_where=default_where)
+    cities_str = ", ".join(available_cities) if available_cities else city_name
+    instruction = COACH_INSTRUCTION_TEMPLATE.format(
+        city_name=city_name, default_where=default_where, available_cities=cities_str,
+    )
 
     # Pass api_key directly via Gemini.client_kwargs to stay concurrency-safe without mutating os.environ.
     chosen_llm = llm if llm is not None else Gemini(model=model, client_kwargs={"api_key": api_key})
     agent = LlmAgent(
         name="repeats_coach",
         model=chosen_llm,
-        instruction=COACH_INSTRUCTION_TEMPLATE.format(city_name=city_name, default_where=default_where),
+        instruction=instruction,
         tools=tools,
     )
     app_name = "repeats"
@@ -685,11 +697,15 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
     message = types.Content(role="user", parts=[types.Part(text=prompt)])
 
     answer_parts: list[str] = []
+    eval_events: list[dict] = []
     async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
-        if event.content and event.content.parts and event.is_final_response():
-            for part in event.content.parts:
-                if getattr(part, "text", None) and not getattr(part, "thought", False):
-                    answer_parts.append(part.text)
+        if event.content and event.content.parts:
+            if include_eval_trace and not event.is_final_response():
+                eval_events.append({"author": event.author or "repeats_coach", "content": event.content})
+            if event.is_final_response():
+                for part in event.content.parts:
+                    if getattr(part, "text", None) and not getattr(part, "thought", False):
+                        answer_parts.append(part.text)
 
     answer = "\n".join(answer_parts).strip()
     plan = captured["plan"]
@@ -710,7 +726,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
             answer = f"Updated via {names}."
         else:
             answer = "No matching workout found."
-    return {
+    out = {
         "session_id": session_id,
         "mode": "gemini-adk",
         "model": model,
@@ -720,3 +736,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         "parsed": parsed,
         "memory": memory.get_profile(),
     }
+    if include_eval_trace:
+        out["_eval_events"] = eval_events
+        out["_eval_instruction"] = instruction
+    return out

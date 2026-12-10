@@ -191,7 +191,7 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         result = await ask_coach(
             meta["store"], prompt, api_key=api_key, model=model,
             session_id=session_id, city_name=meta["name"], default_where=meta["default_where"],
-            memory_store=resolved_memory,
+            memory_store=resolved_memory, available_cities=[m["name"] for m in cities.values()],
         )
         result["city"] = cid
         return JSONResponse(result)
