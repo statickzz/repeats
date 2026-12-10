@@ -39,7 +39,7 @@ graph LR
 
 ## Quickstart
 
-Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/).
+Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/). Built and tested with **Relate 1.2.0** (`relate-db` 1.2.0, installed automatically by the command below; `pyproject.toml` accepts 1.2.0 or newer). The browser demo ships its own Relate WebAssembly build in `web/relate/`.
 
 ```bash
 uv venv && uv pip install -e ".[agent,ui,test]"
@@ -167,8 +167,16 @@ Reproduce locally (requires `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
 .venv/bin/python scripts/eval_coach.py
 ```
 
+## Prior Work & AI Use
+
+- **Prior work:** none. The project started on November 23, 2026, inside the Contest Period, with a feasibility spike on Bordeaux OpenStreetMap data. All project code, tests, and documentation were written after that date.
+- **Third-party components:** `relate-db` (Relate by Neo4j) and the Relate WebAssembly build vendored in `web/relate/`, `google-adk`, Starlette, Uvicorn, `osmium`, Leaflet 1.9.4, `pytest`, `httpx`, and Playwright (browser end-to-end test).
+- **AI coding assistants (significant use):** **Claude Code** (Anthropic) and **Google Antigravity** were used throughout the project, for the feasibility study, most of the code, the tests, and the documentation, under the author's direction and review.
+- **AI at runtime:** the coach runs on **Google Gemini** (`gemini-3.5-flash-lite`) through Google ADK, and the evaluation benchmark uses `gemini-3.5-flash` as judge. Judges enter their own key through the `GEMINI_API_KEY` environment variable (local app, CLI, benchmark) or the key drawer of the browser demo. Keys are created at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Route search, Graph X-Ray, the Cypher console, and runner memory all work without a key.
+
 ## Data Sources & License
 
 - Code: [MIT License](LICENSE).
 - Map data (`data/paris.rl`, `data/bordeaux.rl`, `web/slice*.json`): © OpenStreetMap contributors (ODbL).
 - Altitudes: RGE ALTI®, © IGN (Licence Ouverte / Open Licence 2.0) in France; Copernicus DEM via Open-Meteo worldwide.
+- Full data attribution: [NOTICE](NOTICE).

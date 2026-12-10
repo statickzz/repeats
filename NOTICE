@@ -1,0 +1,18 @@
+repeats
+Copyright (c) 2026 Dorian Maidon
+
+The source code in this repository is released under the MIT License (see LICENSE).
+
+Data attribution
+
+The city graphs (data/paris.rl, data/bordeaux.rl) and the browser slices
+(web/slice*.json) are derived from third-party open data and keep the licenses
+of their sources:
+
+- Map data derived from OpenStreetMap (© OpenStreetMap contributors), licensed
+  under the Open Database License (ODbL) 1.0.
+- Elevation data in France derived from RGE ALTI® (© IGN), licensed under
+  Licence Ouverte / Open Licence 2.0.
+- Worldwide elevation data via Open-Meteo (CC BY 4.0), derived from Copernicus
+  DEM (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018,
+  provided under COPERNICUS by the European Union and ESA).
