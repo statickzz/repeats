@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/statickzz/repeats/actions/workflows/ci.yml/badge.svg)](https://github.com/statickzz/repeats/actions/workflows/ci.yml)
 [![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-0f766e)](https://statickzz.github.io/repeats/)
+[![Judges Guide](https://img.shields.io/badge/For%20Judges-1%20min%20Guide-1c1917)](JUDGES.md)
 
-Where to run today's workout: local Relate city graphs plus persistent runner memory for intervals, hill repeats, athletics tracks, and traffic-light-free long runs — for runners and AI agents.
+Where to run today's workout: local Relate city graphs plus persistent runner memory for intervals, hill repeats, athletics tracks, traffic-light-free long runs, and urban bottleneck analysis — for runners and AI agents.
 
-> Built for the **Relate by Neo4j Hackathon** (*Theme: "Context, Connected"*).
-> **Try it now with zero install:** [statickzz.github.io/repeats](https://statickzz.github.io/repeats/) (runs Relate WebAssembly directly in your browser tab, with optional in-browser Gemini tool-calling).
+> Built for the **Relate by Neo4j Hackathon** (*Theme: "Context, Connected"*). See **[JUDGES.md](JUDGES.md)** for the 1-, 5-, and 10-minute verification paths.
+> **Try it now with zero install (Relate WebAssembly + OPFS in your browser tab):**
+> [Launch Demo](https://statickzz.github.io/repeats/) · [1-Click Paris Hills](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [1-Click Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [1-Click Live Cypher Console](https://statickzz.github.io/repeats/?app=1&cypher=1)
 
 ![repeats web interface showing a flat, 100% car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris with 20 avoided traffic lights and Relate runner memory](docs/screenshot.png)
 
@@ -17,7 +19,9 @@ Route planners (Strava, Garmin) draw a route from A to B without understanding t
 - **Intervals** (e.g. `4x4 min @ 4:15/km` -> `~941 m`) need a flat, continuous stretch with zero traffic lights and zero road crossings.
 - **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for.
 - **Long runs** should avoid traffic lights (e.g. from Jardin du Luxembourg: **0 traffic lights** vs **32 traffic lights** on a classic shortest path).
-- **Persistent coach memory** should remember preferences (*"I run at night on lit paths"*, *"I prefer soft park trails"*) and logged workouts across sessions in a local graph.
+- **Graph X-Ray (Car-Free Islands & Signal Bottlenecks):** One-click map overlay running live Cypher over `(:Block)-[:LINK {signal: true}]-(:Block)` to surface the largest uninterrupted running islands and pinpoint the exact single traffic lights splitting mega-corridors (e.g., **1 signal splits 35.8 km + 4.1 km in Paris**, and **1 signal splits 17.0 km + 3.5 km in Bordeaux**).
+- **Live Read-Only Cypher Console (`Cypher` button):** Inspect and run live Cypher directly against the active city topology graph or the persistent runner memory graph (`runner_memory.rl` locally; `opfs://repeats-memory` in browser WASM), with 1-click presets and strict read-only validation.
+- **Persistent coach memory** remembers preferences (*"I run at night on lit paths"*, *"I prefer soft park trails"*), actively filters avoided spots, and logs workouts across sessions in a writable local Relate graph.
 
 ```mermaid
 graph LR
@@ -101,7 +105,7 @@ You can also query the **Google ADK + Gemini 3.5 Flash-Lite** coach from the CLI
 .venv/bin/repeats --store data/paris.rl session "parc des buttes-chaumont" --kind hills
 .venv/bin/repeats --store data/bordeaux.rl session "parc du mirail" --kind hills
 .venv/bin/repeats --store data/paris.rl long "jardin du luxembourg" --length 5000 --gpx long.gpx
-.venv/bin/python -m pytest -q    # 53 tests (50 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
+.venv/bin/python -m pytest -q    # 54 tests (51 run out of the box; 3 CLI tests activate when RELATE_BIN is set)
 python3 scripts/browser_e2e.py   # Headless Chromium E2E test of Relate WASM + OPFS (also run in CI)
 ```
 

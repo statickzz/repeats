@@ -339,3 +339,62 @@ def test_server_coach_auto_switches_city_from_prompt(tmp_path, monkeypatch):
     })
     assert res_stay.status_code == 200
     assert res_stay.json()["city"] == "bordeaux"
+
+
+def test_graph_xray_and_readonly_cypher_endpoints(tmp_path):
+    from starlette.testclient import TestClient
+    from repeats.server import create_app
+
+    app = create_app(PARIS_STORE, memory_store=str(tmp_path / "xray_cypher_mem.rl"))
+    client = TestClient(app)
+
+    # 1. Graph X-Ray works on both Paris and Bordeaux and returns real blocks + signal bottlenecks
+    for cid in ("paris", "bordeaux"):
+        r = client.get(f"/api/xray?city={cid}")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["city"] == cid
+        assert body["summary"]["total_blocks"] > 1000
+        assert body["summary"]["total_uninterrupted_km"] > 500
+        assert len(body["blocks"]) >= 3 and body["blocks"][0]["segments"]
+        assert len(body["bottlenecks"]) >= 2
+        bn = body["bottlenecks"][0]
+        assert bn["merged_m"] >= bn["a_m"] + bn["b_m"] - 2
+        assert isinstance(bn["lat"], float) and isinstance(bn["lon"], float)
+
+    # 2. Live read-only Cypher console works on city topology graph with row cap
+    rc = client.post("/api/cypher", json={
+        "city": "paris",
+        "target": "city",
+        "query": "MATCH (b:Block) RETURN b.id AS id, round(b.m) AS m ORDER BY m DESC LIMIT 5",
+    })
+    assert rc.status_code == 200
+    cbody = rc.json()
+    assert cbody["row_count"] == 5 and cbody["columns"] == ["id", "m"] and not cbody["truncated"]
+
+    # Row cap at 50 even if query requests 100
+    rc_cap = client.post("/api/cypher", json={
+        "city": "paris",
+        "target": "city",
+        "query": "MATCH (b:Block) RETURN b.id AS id LIMIT 100",
+    })
+    assert rc_cap.status_code == 200
+    assert rc_cap.json()["row_count"] == 50 and rc_cap.json()["truncated"] is True
+
+    # 3. Read-only Cypher works on persistent runner memory graph
+    rm = client.post("/api/cypher", json={
+        "target": "memory",
+        "query": "MATCH (r:Runner) RETURN r.id AS id",
+    })
+    assert rm.status_code == 200
+    assert rm.json()["target"] == "memory"
+
+    # 4. Write/DDL and multi-statement queries must be cleanly rejected with HTTP 400
+    for bad_q in (
+        "CREATE (:Injected {x: 1})",
+        "MATCH (n) DETACH DELETE n",
+        "MERGE (:Runner {id: 'hack'})",
+        "MATCH (b:Block) RETURN b LIMIT 1; MATCH (b:Block) RETURN b LIMIT 1",
+    ):
+        rb = client.post("/api/cypher", json={"city": "paris", "target": "city", "query": bad_q})
+        assert rb.status_code == 400, f"Write/multi query should be rejected: {bad_q}"

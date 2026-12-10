@@ -67,6 +67,7 @@ class RunnerMemory:
         try:
             conn = relate.connect(self.store_path)
             conn.execute("CREATE CONSTRAINT runner_id IF NOT EXISTS FOR (r:Runner) REQUIRE r.id IS UNIQUE")
+            conn.execute("MERGE (:Runner {id: 'default'})")
             ready.set_result(None)
         except Exception as exc:
             ready.set_exception(exc)
@@ -219,6 +220,29 @@ class RunnerMemory:
                 {"rid": runner_id},
             )
             return {"cleared": True}
+
+        return self._run(_op)
+
+    def run_readonly_cypher(self, query: str, max_rows: int = 50) -> dict:
+        from .planner import _json_safe, validate_readonly_cypher
+
+        cleaned = validate_readonly_cypher(query)
+
+        def _op(conn):
+            t0 = time.perf_counter()
+            raw = [dict(r) for r in conn.execute(cleaned)]
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            truncated = len(raw) > max_rows
+            rows = [_json_safe(r) for r in raw[:max_rows]]
+            columns = list(rows[0].keys()) if rows else []
+            return {
+                "columns": columns,
+                "rows": rows,
+                "row_count": len(rows),
+                "total_returned": len(raw),
+                "truncated": truncated,
+                "ms": ms,
+            }
 
         return self._run(_op)
 

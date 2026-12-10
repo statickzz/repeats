@@ -816,6 +816,170 @@ class Planner:
         finally:
             self._trace = None
 
+    def run_readonly_cypher(self, query: str, max_rows: int = 50) -> dict:
+        """Execute a validated read-only Cypher query against the city graph with row capping."""
+        cleaned = validate_readonly_cypher(query)
+        t0 = time.perf_counter()
+        raw = self._q(cleaned)
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        truncated = len(raw) > max_rows
+        rows = [_json_safe(r) for r in raw[:max_rows]]
+        columns = list(rows[0].keys()) if rows else []
+        return {
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
+            "total_returned": len(raw),
+            "truncated": truncated,
+            "ms": ms,
+        }
+
+    def graph_xray(self, n_blocks: int = 6, n_bottlenecks: int = 6) -> dict:
+        """Analyze top car-free running islands (:Block) and the #1 traffic-light bottlenecks splitting them."""
+        t0 = time.perf_counter()
+        stats_row = self._q(
+            "MATCH (b:Block) RETURN count(b) AS total_blocks, round(sum(b.m) / 1000.0, 1) AS total_km"
+        )[0]
+        sig_links_row = self._q(
+            "MATCH (a:Block)-[l:LINK {signal: true}]->(b:Block) WHERE a.id < b.id RETURN count(l) AS n"
+        )[0]
+
+        bottleneck_cypher = """MATCH (a:Block)-[l:LINK {signal: true}]-(b:Block)
+WHERE a.id < b.id AND a.m >= 700 AND b.m >= 700
+WITH a, b, l, a.m + b.m AS merged_m, CASE WHEN a.m < b.m THEN a.m ELSE b.m END AS smaller_m
+ORDER BY smaller_m * 2 + merged_m DESC LIMIT 24
+CALL (a, b) {
+  MATCH (ja:Junction {block: a.id})-[:SEG]-(mid:Junction {signal: true})-[:SEG]-(jb:Junction {block: b.id})
+  RETURN mid.loc.latitude AS lat, mid.loc.longitude AS lon LIMIT 1
+}
+RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
+       round(merged_m) AS merged_m, l.ways AS ways, lat, lon"""
+
+        raw_bn = self._q(bottleneck_cypher)
+        bottlenecks: list[dict] = []
+        for r in raw_bn:
+            if r.get("lat") is None or r.get("lon") is None:
+                continue
+            if any(_haversine_m(r["lat"], r["lon"], prev["lat"], prev["lon"]) < 140 for prev in bottlenecks):
+                continue
+            near = self._q(
+                "WITH point({latitude: $lat, longitude: $lon}) AS c "
+                "MATCH (p:Place) WHERE point.distance(p.loc, c) < 1000 "
+                "RETURN p.name AS name, round(point.distance(p.loc, c)) AS m "
+                "ORDER BY m LIMIT 1",
+                {"lat": r["lat"], "lon": r["lon"]},
+            )
+            bottlenecks.append({
+                "rank": len(bottlenecks) + 1,
+                "a_id": int(r["a_id"]),
+                "a_m": int(r["a_m"]),
+                "b_id": int(r["b_id"]),
+                "b_m": int(r["b_m"]),
+                "merged_m": int(r["merged_m"]),
+                "ways": int(r.get("ways") or 1),
+                "lat": float(r["lat"]),
+                "lon": float(r["lon"]),
+                "near_place": near[0]["name"] if near else None,
+            })
+            if len(bottlenecks) >= n_bottlenecks:
+                break
+
+        raw_blocks = self._q(
+            "MATCH (b:Block) WHERE b.m >= 400 "
+            "RETURN b.id AS id, round(b.m) AS m, round(b.carfree_m) AS carfree_m, "
+            "round(b.lit_m) AS lit_m, b.loc.latitude AS lat, b.loc.longitude AS lon "
+            "ORDER BY b.m DESC LIMIT $n",
+            {"n": n_blocks},
+        )
+        blocks: list[dict] = []
+        for b in raw_blocks:
+            segs = self._q(
+                "MATCH (x:Junction {block: $bid})-[r:RUN]->(y:Junction {block: $bid}) "
+                "RETURN [x.loc.latitude, x.loc.longitude] AS p1, [y.loc.latitude, y.loc.longitude] AS p2 "
+                "LIMIT 450",
+                {"bid": b["id"]},
+            )
+            near = self._q(
+                "MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) "
+                "RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1",
+                {"bid": b["id"]},
+            )
+            if not near:
+                near = self._q(
+                    "WITH point({latitude: $lat, longitude: $lon}) AS c "
+                    "MATCH (p:Place) WHERE point.distance(p.loc, c) < 1500 "
+                    "RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1",
+                    {"lat": b["lat"], "lon": b["lon"]},
+                )
+            blocks.append({
+                "id": int(b["id"]),
+                "m": int(b["m"]),
+                "carfree_pct": round(100 * float(b["carfree_m"]) / max(1.0, float(b["m"]))),
+                "lit_pct": round(100 * float(b["lit_m"]) / max(1.0, float(b["m"]))),
+                "lat": float(b["lat"]),
+                "lon": float(b["lon"]),
+                "place": near[0]["name"] if near else f"Block #{int(b['id'])}",
+                "segments": [[s["p1"], s["p2"]] for s in segs],
+            })
+
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        return {
+            "blocks": blocks,
+            "bottlenecks": bottlenecks,
+            "summary": {
+                "total_blocks": int(stats_row["total_blocks"]),
+                "total_uninterrupted_km": float(stats_row["total_km"] or 0.0),
+                "signal_links": int(sig_links_row["n"]),
+                "top_merged_km": round(bottlenecks[0]["merged_m"] / 1000.0, 1) if bottlenecks else 0.0,
+            },
+            "cypher": bottleneck_cypher,
+            "ms": ms,
+        }
+
+
+_WRITE_CYPHER_RE = re.compile(
+    r"\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|LOAD|COPY|FOREACH|GRANT|REVOKE|DENY|INSTALL|UNINSTALL)\b",
+    re.IGNORECASE,
+)
+
+
+def validate_readonly_cypher(query: str) -> str:
+    """Ensure a user-supplied Cypher query is read-only and single-statement."""
+    text = (query or "").strip()
+    if not text:
+        raise ValueError("Cypher query cannot be empty.")
+    if len(text) > 4000:
+        raise ValueError("Cypher query exceeds maximum length (4000 characters).")
+    # Strip string literals and comments before scanning for write clauses or statement separators.
+    scrubbed = re.sub(r"//[^\n]*", " ", text)
+    scrubbed = re.sub(r"/\*.*?\*/", " ", scrubbed, flags=re.DOTALL)
+    scrubbed = re.sub(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"", "''", scrubbed)
+    if ";" in scrubbed.rstrip("; "):
+        raise ValueError("Only a single read-only Cypher statement is allowed.")
+    m = _WRITE_CYPHER_RE.search(scrubbed)
+    if m:
+        raise ValueError(f"Write/DDL keyword '{m.group(0).upper()}' is not allowed in the read-only Cypher console.")
+    return text.rstrip("; \n\t")
+
+
+def _json_safe(val):
+    if val is None or isinstance(val, (bool, int, float, str)):
+        return val
+    if isinstance(val, dict):
+        return {str(k): _json_safe(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_json_safe(v) for v in val]
+    if hasattr(val, "latitude") and hasattr(val, "longitude"):
+        return {"lat": round(float(val.latitude), 6), "lon": round(float(val.longitude), 6)}
+    if hasattr(val, "properties"):
+        out = dict(_json_safe(getattr(val, "properties")))
+        if hasattr(val, "labels"):
+            out["_labels"] = list(val.labels)
+        elif hasattr(val, "type"):
+            out["_type"] = str(val.type)
+        return out
+    return str(val)
+
 
 def _build_workout_summary(kind: str, main: dict, approach: dict | None,
                            reps: int | None = None, geometry: bool = False) -> dict:

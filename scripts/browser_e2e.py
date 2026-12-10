@@ -236,6 +236,32 @@ def main() -> None:
             assert page.evaluate("browserChatContents.length") == hist_len_ok, "browserChatContents was not rolled back on Gemini error"
             print("Mocked browser Gemini tool loop + thought filter + error rollback OK")
 
+            # 11. Graph X-Ray (car-free blocks + signal bottlenecks) & Live Read-Only Relate WASM Cypher Console
+            page.click("#xray-btn")
+            page.wait_for_selector("#xray-panel.open .xray-item", timeout=15000)
+            bn_count = page.locator("#xray-list .xray-item").count()
+            assert bn_count >= 1, "Graph X-Ray did not render signal bottlenecks in browser WASM"
+            page.click("#xray-open-cypher")
+            page.wait_for_selector("#cypher-backdrop.open .cypher-table tr", timeout=15000)
+            city_rows = page.locator("#cypher-results .cypher-table tbody tr").count()
+            assert city_rows >= 1, "City Cypher Console returned 0 rows for Graph X-Ray query"
+
+            # Switch to Runner Memory OPFS graph in Cypher Console and verify live memory rows
+            page.click("#cypher-tab-memory")
+            page.wait_for_function("() => document.querySelector('#cypher-store-badge').textContent.includes('browser:')", timeout=10000)
+            page.wait_for_selector("#cypher-results .cypher-table tbody tr", timeout=10000)
+            mem_rows = page.locator("#cypher-results .cypher-table tbody tr").count()
+            assert mem_rows >= 1, "Runner Memory Cypher Console returned 0 rows"
+
+            # Verify write/DDL guard inside browser Cypher Console
+            page.fill("#cypher-input", "CREATE (:BlockedWrite {x: 1})")
+            page.click("#cypher-run")
+            page.wait_for_function("() => document.querySelector('#cypher-err').style.display !== 'none'", timeout=5000)
+            assert "not allowed" in page.locator("#cypher-err").inner_text().lower()
+            page.click("#close-cypher")
+            page.click("#xray-close")
+            print(f"Browser WASM Graph X-Ray ({bn_count} bottlenecks) + Live Cypher Console (city + OPFS memory + RO guard) OK")
+
             assert not bad_http, f"Unexpected HTTP >= 400 responses: {bad_http}"
             assert not errors, f"Browser console/page errors: {errors}"
             browser.close()

@@ -812,6 +812,227 @@
   .leg-item { display: inline-flex; align-items: center; gap: 5px; }
   .leg-line { width: 15px; height: 3px; border-radius: 2px; display: inline-block; }
 
+  .xray-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 560;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--stone-200);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(6px);
+    color: var(--stone-800);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 2px 10px rgba(28, 25, 23, 0.09);
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .xray-btn:hover { background: #fff; border-color: var(--teal-600); color: var(--teal-800); }
+  .xray-btn.active { background: var(--teal-700); border-color: var(--teal-700); color: #fff; }
+  .xray-panel {
+    position: absolute;
+    top: 56px;
+    right: 14px;
+    z-index: 560;
+    width: 328px;
+    max-width: calc(100% - 28px);
+    max-height: calc(100% - 120px);
+    overflow-y: auto;
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--stone-200);
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(28, 25, 23, 0.14);
+    display: none;
+    flex-direction: column;
+  }
+  .xray-panel.open { display: flex; }
+  .xray-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 13px;
+    border-bottom: 1px solid var(--stone-200);
+  }
+  .xray-title { font-size: 13px; font-weight: 700; color: var(--stone-900); }
+  .xray-ms { font-size: 11px; color: var(--stone-500); font-variant-numeric: tabular-nums; }
+  .xray-summary {
+    padding: 8px 13px;
+    font-size: 11.5px;
+    color: var(--stone-600);
+    background: var(--stone-50);
+    border-bottom: 1px solid var(--stone-200);
+    font-variant-numeric: tabular-nums;
+  }
+  .xray-list { padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+  .xray-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--stone-200);
+    background: #fff;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .xray-item:hover { border-color: var(--teal-600); background: var(--teal-50); }
+  .xray-rank {
+    width: 21px;
+    height: 21px;
+    border-radius: 999px;
+    background: var(--red-700);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .xray-item-title { font-size: 12px; font-weight: 600; color: var(--stone-900); line-height: 1.3; }
+  .xray-item-sub { font-size: 11px; color: var(--stone-600); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .xray-foot {
+    padding: 9px 13px;
+    border-top: 1px solid var(--stone-200);
+    background: var(--stone-50);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .bn-pin {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: #b91c1c;
+    color: #fff;
+    border: 2px solid #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+
+  .cypher-trigger {
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--stone-200);
+    background: var(--stone-50);
+    color: var(--stone-700);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .cypher-trigger:hover { background: var(--teal-50); border-color: #99f6e4; color: var(--teal-800); }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(28, 25, 23, 0.45);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .cypher-modal {
+    width: 100%;
+    max-width: 780px;
+    max-height: 88dvh;
+    background: #fff;
+    border-radius: 16px;
+    border: 1px solid var(--stone-200);
+    box-shadow: 0 20px 50px rgba(28, 25, 23, 0.22);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .cypher-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--stone-200);
+  }
+  .cypher-modal-title { font-size: 14.5px; font-weight: 700; color: var(--stone-900); display: flex; align-items: center; gap: 8px; }
+  .cypher-modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .cypher-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .cypher-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cypher-editor {
+    width: 100%;
+    min-height: 112px;
+    resize: vertical;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--stone-300);
+    background: var(--stone-50);
+    color: var(--stone-900);
+    outline: none;
+  }
+  .cypher-editor:focus { border-color: var(--teal-600); background: #fff; }
+  .cypher-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .cypher-meta { font-size: 11.5px; color: var(--stone-500); font-variant-numeric: tabular-nums; }
+  .cypher-table-wrap {
+    border: 1px solid var(--stone-200);
+    border-radius: 10px;
+    overflow: auto;
+    max-height: 36dvh;
+    background: #fff;
+  }
+  .cypher-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .cypher-table th {
+    position: sticky;
+    top: 0;
+    background: var(--stone-100);
+    text-align: left;
+    padding: 6px 9px;
+    font-weight: 600;
+    color: var(--stone-700);
+    border-bottom: 1px solid var(--stone-200);
+    white-space: nowrap;
+  }
+  .cypher-table td {
+    padding: 5px 9px;
+    border-bottom: 1px solid var(--stone-100);
+    color: var(--stone-800);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cypher-table tr:last-child td { border-bottom: 0; }
+  .cypher-err {
+    border-radius: 9px;
+    background: var(--red-50);
+    color: #7f1d1d;
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+
   @media (max-width: 860px) {
     .shell { flex-direction: column-reverse; }
     .chat-aside { width: 100%; height: 55dvh; }
@@ -919,6 +1140,10 @@
           <span id="mode-pill" class="mode-badge">Connecting...</span>
         </h2>
         <div class="header-actions">
+          <button type="button" class="cypher-trigger" id="open-cypher" title="Inspect live Relate graph with Cypher">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Cypher</span>
+          </button>
           <button type="button" class="icon-btn" id="reset-chat" title="New conversation" style="display:none">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
           </button>
@@ -1024,11 +1249,60 @@
   <div class="map-stage">
     <div id="map"></div>
     <div id="map-toast" class="map-toast" role="status"></div>
+    <button type="button" class="xray-btn" id="xray-btn" title="Show largest car-free running blocks and bottleneck traffic lights">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.6" y1="7.5" x2="10.5" y2="15.4"/><line x1="15.4" y1="7.5" x2="13.5" y2="15.4"/><line x1="9" y1="6" x2="15" y2="6"/></svg>
+      <span>Graph X-Ray</span>
+    </button>
+    <div id="xray-panel" class="xray-panel" aria-label="Graph X-Ray bottlenecks">
+      <div class="xray-head">
+        <div>
+          <span class="xray-title">Graph X-Ray</span>
+          <span id="xray-ms" class="xray-ms" style="margin-left:6px"></span>
+        </div>
+        <button type="button" class="icon-btn" id="xray-close" title="Close Graph X-Ray" style="width:26px;height:26px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="xray-summary" class="xray-summary">Analyzing uninterrupted running blocks...</div>
+      <div id="xray-list" class="xray-list"></div>
+      <div class="xray-foot">
+        <span style="font-size:11px;color:var(--stone-500)">1 signal separating 2 blocks</span>
+        <button type="button" class="pill-btn" id="xray-open-cypher" style="font-size:11px;padding:4px 8px">Run in Cypher</button>
+      </div>
+    </div>
     <div class="map-legend">
       <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Workout</span>
       <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approach</span>
       <span id="leg-classic" class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>Classic GPS</span>
       <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#b91c1c;display:inline-block"></span>Avoided signal</span>
+    </div>
+  </div>
+</div>
+
+<div id="cypher-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Live Relate Cypher Console">
+  <div class="cypher-modal">
+    <div class="cypher-modal-head">
+      <div class="cypher-modal-title">
+        <span>Inspect Relate Graph</span>
+        <span id="cypher-store-badge" class="mode-badge">Read-only Cypher</span>
+      </div>
+      <button type="button" class="icon-btn" id="close-cypher" title="Close Cypher console">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="cypher-modal-body">
+      <div class="cypher-tabs">
+        <button type="button" class="zone-btn active" id="cypher-tab-city" data-ctarget="city">City Topology Graph</button>
+        <button type="button" class="zone-btn" id="cypher-tab-memory" data-ctarget="memory">Runner Memory Graph</button>
+      </div>
+      <div id="cypher-presets" class="cypher-presets"></div>
+      <textarea id="cypher-input" class="cypher-editor" spellcheck="false" aria-label="Cypher query"></textarea>
+      <div class="cypher-bar">
+        <span id="cypher-meta" class="cypher-meta">Read-only · capped at 50 rows · Ctrl+Enter to run</span>
+        <button type="button" class="pill-btn primary" id="cypher-run">Run Cypher</button>
+      </div>
+      <div id="cypher-err" class="cypher-err" style="display:none"></div>
+      <div id="cypher-results" class="cypher-table-wrap" style="display:none"></div>
     </div>
   </div>
 </div>
@@ -1047,6 +1321,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 
 const networkLayer = L.layerGroup().addTo(map);
 const coverageLayer = L.layerGroup().addTo(map);
+const xrayLayer = L.layerGroup().addTo(map);
 const resultsLayer = L.layerGroup().addTo(map);
 const compareLayer = L.layerGroup().addTo(map);
 
@@ -1055,6 +1330,11 @@ let worker = null;
 let sessionId = null;
 let currentPlan = null;
 let showCompare = true;
+let xrayActive = false;
+let lastXrayData = null;
+let cypherTarget = 'city';
+const pendingWorkerRequests = new Map();
+let nextWorkerReqId = 1;
 let clickPoint = null, clickMarker = null;
 let turnCounter = 0;
 const turnPlans = new Map();
@@ -1285,6 +1565,10 @@ function selectLocalCity(cid, keepChat = false) {
   clearClickSelection();
   clearMapResults();
   if (changed && !keepChat) clearChatView();
+  if (xrayActive) {
+    xrayLayer.clearLayers();
+    loadGraphXray();
+  }
   $('where').value = meta.default_where || '';
   renderPresets(meta.presets);
   drawCoverageMask({ type: 'box', bounds: meta.bounds });
@@ -2188,6 +2472,7 @@ function switchBrowserZone(zone, clearChat = true) {
     setZoneButtonsDisabled(true);
     clearClickSelection();
     clearMapResults();
+    xrayLayer.clearLayers();
     if (clearChat) {
       browserState = null;
       browserChatContents = [];
@@ -2231,6 +2516,15 @@ function startWasmMode() {
       }
       return;
     }
+    if (data.type === 'xray_result' || data.type === 'cypher_result') {
+      const pending = pendingWorkerRequests.get(data.reqId);
+      if (pending) {
+        pendingWorkerRequests.delete(data.reqId);
+        if (data.error) pending.reject(new Error(data.error));
+        else pending.resolve(data.data);
+      }
+      return;
+    }
     if (data.type === 'memory') {
       saveStoredMemory(data.memory);
       renderMemoryBar(data.memory);
@@ -2257,10 +2551,13 @@ function startWasmMode() {
       networkLayer.clearLayers();
       L.layerGroup(data.network.map((s) => L.polyline([[s[0], s[1]], [s[2], s[3]]], { color: '#94a3b8', weight: 1.3, opacity: 0.45 }))).addTo(networkLayer);
       map.setView(data.center, 14);
+      if (xrayActive) loadGraphXray();
       if (zoneResolver) { const r = zoneResolver; zoneResolver = null; r(); }
       else {
         const p = new URLSearchParams(location.search);
         if (p.get('q')) runCoach(p.get('q'), true);
+        if (p.get('xray') === '1') toggleGraphXray(true);
+        if (p.get('cypher') === '1') openCypherModal('city', null, true);
       }
       return;
     }
@@ -2532,14 +2829,248 @@ function initScrollRunner() {
   }
 }
 
+function callWorkerCmd(cmd, payload = {}) {
+  return new Promise((resolve, reject) => {
+    if (!worker) { reject(new Error('Relate browser worker not ready.')); return; }
+    const reqId = nextWorkerReqId++;
+    pendingWorkerRequests.set(reqId, { resolve, reject });
+    worker.postMessage({ cmd, reqId, ...payload });
+  });
+}
+
+const CYPHER_PRESETS = {
+  city: [
+    {
+      label: 'Top car-free blocks',
+      query: 'MATCH (b:Block)\nRETURN b.id AS block_id, round(b.m) AS metres, round(b.carfree_m) AS carfree_m, round(b.lit_m) AS lit_m\nORDER BY metres DESC LIMIT 10',
+    },
+    {
+      label: 'Signal bottlenecks',
+      query: 'MATCH (a:Block)-[l:LINK {signal: true}]-(b:Block)\nWHERE a.id < b.id AND a.m >= 400 AND b.m >= 400\nRETURN a.id AS block_a, round(a.m) AS block_a_m, b.id AS block_b, round(b.m) AS block_b_m, round(a.m + b.m) AS merged_m, l.ways AS crossings\nORDER BY merged_m DESC LIMIT 10',
+    },
+    {
+      label: 'Graph entity counts',
+      query: 'MATCH (n)\nRETURN labels(n)[0] AS label, count(n) AS nodes\nORDER BY nodes DESC',
+    },
+    {
+      label: 'Athletics tracks',
+      query: 'MATCH (t:Track)\nRETURN t.name AS name, t.len_m AS len_m, t.surface AS surface, t.lit AS lit\nLIMIT 15',
+    },
+  ],
+  memory: [
+    {
+      label: 'Full runner graph',
+      query: 'MATCH (r:Runner)\nOPTIONAL MATCH (r)-[rel]->(n)\nRETURN r.id AS runner, type(rel) AS relation, labels(n)[0] AS node_type, properties(n) AS details',
+    },
+    {
+      label: 'Saved preferences',
+      query: 'MATCH (:Runner)-[:PREFERS]->(p:Preference)\nRETURN p.key AS key, p.value AS value, p.note AS note',
+    },
+    {
+      label: 'Avoided spots',
+      query: 'MATCH (:Runner)-[:AVOIDS]->(a:AvoidedSpot)\nRETURN a.name AS avoided_spot, a.reason AS reason',
+    },
+    {
+      label: 'Workout history',
+      query: 'MATCH (:Runner)-[:LOGGED]->(w:WorkoutLog)\nRETURN w.city AS city, w.place AS place, w.kind AS kind, w.length_m AS length_m, w.summary AS summary\nORDER BY w.created_at DESC LIMIT 10',
+    },
+  ],
+};
+
+function renderCypherPresets() {
+  const list = CYPHER_PRESETS[cypherTarget] || [];
+  $('cypher-presets').innerHTML = list.map((p, i) =>
+    `<button type="button" class="followup-chip" data-cpreset="${i}">${esc(p.label)}</button>`
+  ).join('');
+  $('cypher-presets').querySelectorAll('[data-cpreset]').forEach((b) => {
+    b.onclick = () => {
+      const item = list[Number(b.dataset.cpreset)];
+      if (item) {
+        $('cypher-input').value = item.query;
+        executeCypherConsole();
+      }
+    };
+  });
+}
+
+function setCypherTarget(target, customQuery = null, autoRun = false) {
+  cypherTarget = target === 'memory' ? 'memory' : 'city';
+  $('cypher-tab-city').classList.toggle('active', cypherTarget === 'city');
+  $('cypher-tab-memory').classList.toggle('active', cypherTarget === 'memory');
+  renderCypherPresets();
+  const presets = CYPHER_PRESETS[cypherTarget];
+  $('cypher-input').value = customQuery || (presets[0] ? presets[0].query : '');
+  if (autoRun) executeCypherConsole();
+}
+
+function openCypherModal(target = 'city', customQuery = null, autoRun = true) {
+  $('cypher-backdrop').classList.add('open');
+  setCypherTarget(target, customQuery, autoRun);
+}
+
+function closeCypherModal() {
+  $('cypher-backdrop').classList.remove('open');
+}
+
+function formatCypherCell(val) {
+  if (val === null || val === undefined) return '—';
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+async function executeCypherConsole() {
+  const query = $('cypher-input').value.trim();
+  const errEl = $('cypher-err');
+  const resEl = $('cypher-results');
+  errEl.style.display = 'none';
+  if (!query) return;
+  $('cypher-meta').textContent = 'Running Cypher on Relate...';
+  try {
+    let data;
+    if (appMode === 'local') {
+      const r = await fetch('/api/cypher', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, target: cypherTarget, city: activeCity }),
+      });
+      data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Cypher query failed');
+    } else {
+      data = await callWorkerCmd('cypher', { query, target: cypherTarget });
+    }
+    $('cypher-store-badge').textContent = `${data.store || cypherTarget} · read-only`;
+    $('cypher-meta').textContent = `${data.row_count} row${data.row_count === 1 ? '' : 's'}${data.truncated ? ` (capped from ${data.total_returned})` : ''} · ${Number(data.ms).toFixed(1)} ms`;
+    if (!data.rows || !data.rows.length) {
+      resEl.style.display = 'block';
+      resEl.innerHTML = '<div style="padding:12px;font-size:12px;color:var(--stone-500)">Query returned 0 rows.</div>';
+      return;
+    }
+    const cols = data.columns || Object.keys(data.rows[0]);
+    const head = cols.map((c) => `<th>${esc(c)}</th>`).join('');
+    const body = data.rows.map((row) =>
+      `<tr>${cols.map((c) => {
+        const txt = formatCypherCell(row[c]);
+        return `<td title="${esc(txt)}">${esc(txt)}</td>`;
+      }).join('')}</tr>`
+    ).join('');
+    resEl.style.display = 'block';
+    resEl.innerHTML = `<table class="cypher-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  } catch (err) {
+    resEl.style.display = 'none';
+    errEl.textContent = String(err.message || err);
+    errEl.style.display = 'block';
+    $('cypher-meta').textContent = 'Read-only · capped at 50 rows';
+  }
+}
+
+function renderGraphXray(data) {
+  lastXrayData = data;
+  xrayLayer.clearLayers();
+  const blockColors = ['#0d9488', '#0284c7', '#059669', '#0f766e', '#0369a1', '#14b8a6'];
+  const bounds = [];
+
+  (data.blocks || []).forEach((b, i) => {
+    const col = blockColors[i % blockColors.length];
+    (b.segments || []).forEach((seg) => {
+      L.polyline(seg, { color: col, weight: 3.2, opacity: 0.48 })
+        .bindPopup(`<b>${esc(b.place)}</b><br>${(b.m / 1000).toFixed(1)} km uninterrupted · ${b.carfree_pct}% car-free · ${b.lit_pct}% lit`)
+        .addTo(xrayLayer);
+    });
+    if (b.lat && b.lon) bounds.push([b.lat, b.lon]);
+  });
+
+  const bnMarkers = [];
+  (data.bottlenecks || []).forEach((bn) => {
+    const icon = L.divIcon({ className: '', html: `<div class="bn-pin">${bn.rank}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+    const title = bn.near_place ? `Signal bottleneck #${bn.rank} · ${bn.near_place}` : `Signal bottleneck #${bn.rank}`;
+    const m = L.marker([bn.lat, bn.lon], { icon })
+      .bindPopup(`<b>${esc(title)}</b><br>1 traffic-light crossing splits <b>${(bn.a_m / 1000).toFixed(1)} km</b> + <b>${(bn.b_m / 1000).toFixed(1)} km</b> blocks<br>Bridging it unlocks a <b>${(bn.merged_m / 1000).toFixed(1)} km</b> uninterrupted corridor.`)
+      .addTo(xrayLayer);
+    bnMarkers.push({ bn, marker: m });
+    bounds.push([bn.lat, bn.lon]);
+  });
+
+  const sum = data.summary || {};
+  $('xray-ms').textContent = `${Number(data.ms || 0).toFixed(0)} ms`;
+  $('xray-summary').innerHTML = `<b>${Number(sum.total_blocks || 0).toLocaleString()}</b> car-free blocks · <b>${sum.total_uninterrupted_km || 0} km</b> runnable · <b>${Number(sum.signal_links || 0).toLocaleString()}</b> signal splits`;
+
+  const listEl = $('xray-list');
+  if (!bnMarkers.length) {
+    listEl.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--stone-500)">No major paired signal bottlenecks in this slice.</div>';
+  } else {
+    listEl.innerHTML = bnMarkers.map(({ bn }, idx) =>
+      `<button type="button" class="xray-item" data-bn="${idx}">
+        <span class="xray-rank">${bn.rank}</span>
+        <div>
+          <div class="xray-item-title">${esc(bn.near_place || `Block #${bn.a_id} / #${bn.b_id}`)}</div>
+          <div class="xray-item-sub">${(bn.a_m / 1000).toFixed(1)} km + ${(bn.b_m / 1000).toFixed(1)} km -> <b>${(bn.merged_m / 1000).toFixed(1)} km</b> merged</div>
+        </div>
+      </button>`
+    ).join('');
+    listEl.querySelectorAll('[data-bn]').forEach((btn) => {
+      btn.onclick = () => {
+        const entry = bnMarkers[Number(btn.dataset.bn)];
+        if (entry) {
+          map.setView([entry.bn.lat, entry.bn.lon], 15, { animate: true });
+          entry.marker.openPopup();
+        }
+      };
+    });
+  }
+
+  if (bounds.length) map.fitBounds(bounds, { padding: [55, 55], maxZoom: 14 });
+}
+
+async function loadGraphXray() {
+  $('xray-summary').textContent = 'Querying (:Block)-[:LINK {signal: true}] in Relate...';
+  $('xray-list').innerHTML = '';
+  try {
+    let data;
+    if (appMode === 'local') {
+      const r = await fetch(`/api/xray?city=${encodeURIComponent(activeCity)}`);
+      data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Graph X-Ray failed');
+    } else {
+      data = await callWorkerCmd('xray');
+    }
+    if (!xrayActive) return;
+    renderGraphXray(data);
+  } catch (err) {
+    $('xray-summary').textContent = `Graph X-Ray unavailable: ${err.message || err}`;
+  }
+}
+
+function toggleGraphXray(forceState = null) {
+  xrayActive = forceState !== null ? Boolean(forceState) : !xrayActive;
+  $('xray-btn').classList.toggle('active', xrayActive);
+  $('xray-panel').classList.toggle('open', xrayActive);
+  if (xrayActive) loadGraphXray();
+  else xrayLayer.clearLayers();
+}
+
 async function boot() {
   initScrollRunner();
   initResizerAndCollapse();
   const initParams = new URLSearchParams(location.search);
-  if (initParams.get('app') === '1' || initParams.get('q')) {
+  if (initParams.get('app') === '1' || initParams.get('q') || initParams.get('xray') === '1' || initParams.get('cypher') === '1') {
     const app = $('app-shell');
     if (app) app.scrollIntoView({ behavior: 'auto' });
   }
+  $('xray-btn').onclick = () => toggleGraphXray();
+  $('xray-close').onclick = () => toggleGraphXray(false);
+  $('xray-open-cypher').onclick = () => openCypherModal('city', lastXrayData && lastXrayData.cypher ? lastXrayData.cypher : null, true);
+  $('open-cypher').onclick = () => openCypherModal('city', null, true);
+  $('close-cypher').onclick = closeCypherModal;
+  $('cypher-backdrop').onclick = (e) => { if (e.target === $('cypher-backdrop')) closeCypherModal(); };
+  $('cypher-tab-city').onclick = () => setCypherTarget('city', null, true);
+  $('cypher-tab-memory').onclick = () => setCypherTarget('memory', null, true);
+  $('cypher-run').onclick = executeCypherConsole;
+  $('cypher-input').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); executeCypherConsole(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('cypher-backdrop').classList.contains('open')) closeCypherModal();
+  });
   const savedKey = sessionStorage.getItem('repeats_gemini_key');
   if (savedKey) $('gemini-key').value = savedKey;
   $('gemini-key').addEventListener('input', () => sessionStorage.setItem('repeats_gemini_key', $('gemini-key').value));
@@ -2628,6 +3159,8 @@ async function boot() {
       }
       const p = new URLSearchParams(location.search);
       if (p.get('q')) runCoach(p.get('q'), true);
+      if (p.get('xray') === '1') toggleGraphXray(true);
+      if (p.get('cypher') === '1') openCypherModal('city', null, true);
       return;
     }
   } catch (_) {}

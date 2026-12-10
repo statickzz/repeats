@@ -474,6 +474,73 @@ async function boot(zone = 'paris', memorySnapshot = null) {
     }
     loadNext('UNWIND $rows AS r MATCH (j:Junction {id: r.j}), (p:Place {id: r.p}) CREATE (j)-[:IN_PLACE]->(p)', data.in_place);
     loadNext('UNWIND $rows AS r MATCH (a:Place {id: r.a}), (b:Place {id: r.b}) CREATE (a)-[:NEAR {m: r.m}]->(b)', data.near);
+
+    // Materialize (:Block) islands and signal-split (:Block)-[:LINK {signal: true}]->(:Block) edges for X-Ray & live Cypher.
+    const jMap = new Map();
+    for (const j of data.junctions) jMap.set(j.id, j);
+    const blockAgg = new Map();
+    for (const r of data.run) {
+      const ja = jMap.get(r.a);
+      if (!ja || ja.block == null) continue;
+      let agg = blockAgg.get(ja.block);
+      if (!agg) {
+        agg = { id: ja.block, m: 0, carfree_m: 0, lit_m: 0, latSum: 0, lonSum: 0, cnt: 0 };
+        blockAgg.set(ja.block, agg);
+      }
+      agg.m += r.len;
+      if (r.tier === 0) agg.carfree_m += r.len;
+      if (r.lit === 1) agg.lit_m += r.len;
+      agg.latSum += ja.lat;
+      agg.lonSum += ja.lon;
+      agg.cnt += 1;
+    }
+    const blockRows = [];
+    for (const agg of blockAgg.values()) {
+      blockRows.push({
+        id: agg.id,
+        m: Math.round(agg.m),
+        carfree_m: Math.round(agg.carfree_m),
+        lit_m: Math.round(agg.lit_m),
+        lat: agg.latSum / Math.max(1, agg.cnt),
+        lon: agg.lonSum / Math.max(1, agg.cnt),
+      });
+    }
+    if (blockRows.length) {
+      runNext('CREATE CONSTRAINT block_id IF NOT EXISTS FOR (b:Block) REQUIRE b.id IS UNIQUE');
+      loadNext(
+        'UNWIND $rows AS r CREATE (:Block {id: r.id, m: r.m, carfree_m: r.carfree_m, lit_m: r.lit_m, loc: point({latitude: r.lat, longitude: r.lon})})',
+        blockRows,
+      );
+    }
+    const sigJuncs = data.junctions.filter((j) => j.signal);
+    const majorBlockJuncs = data.junctions.filter((j) => j.block != null && blockAgg.has(j.block) && blockAgg.get(j.block).m >= 250);
+    const linkPairs = new Map();
+    for (const s of sigJuncs) {
+      const nearBlocks = new Set();
+      for (const j of majorBlockJuncs) {
+        if (Math.abs(j.lat - s.lat) < 0.00055 && Math.abs(j.lon - s.lon) < 0.00075 && haversineM(s.lat, s.lon, j.lat, j.lon) <= 45) {
+          nearBlocks.add(j.block);
+        }
+      }
+      if (nearBlocks.size >= 2) {
+        const sorted = [...nearBlocks].sort((x, y) => blockAgg.get(y).m - blockAgg.get(x).m).slice(0, 2);
+        const aId = Math.min(sorted[0], sorted[1]);
+        const bId = Math.max(sorted[0], sorted[1]);
+        const key = `${aId}:${bId}`;
+        if (!linkPairs.has(key)) {
+          linkPairs.set(key, { a: aId, b: bId, lat: s.lat, lon: s.lon, ways: 1 });
+        } else {
+          linkPairs.get(key).ways += 1;
+        }
+      }
+    }
+    if (linkPairs.size) {
+      loadNext(
+        'UNWIND $rows AS r MATCH (a:Block {id: r.a}), (b:Block {id: r.b}) CREATE (a)-[:LINK {signal: true, ways: r.ways, lat: r.lat, lon: r.lon}]->(b)',
+        [...linkPairs.values()],
+      );
+    }
+
     runNext('CREATE POINT INDEX junction_loc IF NOT EXISTS FOR (j:Junction) ON (j.loc)');
     runNext('CREATE INDEX junction_block IF NOT EXISTS FOR (j:Junction) ON (j.block)');
     runNext("CREATE FULLTEXT INDEX place_name IF NOT EXISTS FOR (p:Place) ON EACH [p.name] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-folding'}}");
@@ -927,6 +994,121 @@ function handleToolCall(name, args = {}) {
   throw new Error(`Unknown tool: ${name}`);
 }
 
+const WRITE_CYPHER_RE = /\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|LOAD|COPY|FOREACH|GRANT|REVOKE|DENY|INSTALL|UNINSTALL)\b/i;
+
+function validateReadonlyCypher(query) {
+  const text = String(query || '').trim();
+  if (!text) throw new Error('Cypher query cannot be empty.');
+  if (text.length > 4000) throw new Error('Cypher query exceeds maximum length (4000 characters).');
+  const scrubbed = text
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''");
+  if (scrubbed.replace(/;\s*$/, '').includes(';')) {
+    throw new Error('Only a single read-only Cypher statement is allowed.');
+  }
+  const m = scrubbed.match(WRITE_CYPHER_RE);
+  if (m) throw new Error(`Write/DDL keyword '${m[0].toUpperCase()}' is not allowed in the read-only Cypher console.`);
+  return text.replace(/[;\s]+$/, '');
+}
+
+function runReadonlyCypher(query, target = 'city', maxRows = 50) {
+  const cleaned = validateReadonlyCypher(query);
+  const res = target === 'memory' ? runMem(cleaned) : run(cleaned);
+  const truncated = res.rows.length > maxRows;
+  const rows = res.rows.slice(0, maxRows);
+  const columns = rows.length ? Object.keys(rows[0]) : [];
+  return {
+    columns,
+    rows,
+    row_count: rows.length,
+    total_returned: res.rows.length,
+    truncated,
+    ms: res.ms,
+    target,
+    store: target === 'memory' ? `browser:${memoryBackend}` : `browser:${currentZone}`,
+  };
+}
+
+function graphXray(nBlocks = 6, nBottlenecks = 6) {
+  const t0 = performance.now();
+  const stats = run('MATCH (b:Block) RETURN count(b) AS total_blocks, round(sum(b.m) / 1000.0, 1) AS total_km').rows[0] || { total_blocks: 0, total_km: 0 };
+  const sigLinks = run('MATCH (:Block)-[l:LINK {signal: true}]->(:Block) RETURN count(l) AS n').rows[0] || { n: 0 };
+  const bottleneckCypher = `MATCH (a:Block)-[l:LINK {signal: true}]->(b:Block)
+WHERE a.m >= 250 AND b.m >= 250
+WITH a, b, l, a.m + b.m AS merged_m, CASE WHEN a.m < b.m THEN a.m ELSE b.m END AS smaller_m
+ORDER BY smaller_m * 2 + merged_m DESC LIMIT 20
+RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
+       round(merged_m) AS merged_m, l.ways AS ways, l.lat AS lat, l.lon AS lon`;
+  const rawBn = run(bottleneckCypher).rows;
+  const bottlenecks = [];
+  for (const r of rawBn) {
+    if (r.lat == null || r.lon == null) continue;
+    if (bottlenecks.some((prev) => haversineM(r.lat, r.lon, prev.lat, prev.lon) < 120)) continue;
+    const near = run(
+      'WITH point({latitude: $lat, longitude: $lon}) AS c MATCH (p:Place) WHERE point.distance(p.loc, c) < 1000 RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1',
+      { lat: r.lat, lon: r.lon },
+    ).rows;
+    bottlenecks.push({
+      rank: bottlenecks.length + 1,
+      a_id: Number(r.a_id),
+      a_m: Number(r.a_m),
+      b_id: Number(r.b_id),
+      b_m: Number(r.b_m),
+      merged_m: Number(r.merged_m),
+      ways: Number(r.ways || 1),
+      lat: Number(r.lat),
+      lon: Number(r.lon),
+      near_place: near[0] ? near[0].name : null,
+    });
+    if (bottlenecks.length >= nBottlenecks) break;
+  }
+
+  const rawBlocks = run(
+    'MATCH (b:Block) WHERE b.m >= 300 RETURN b.id AS id, round(b.m) AS m, round(b.carfree_m) AS carfree_m, round(b.lit_m) AS lit_m, b.loc.latitude AS lat, b.loc.longitude AS lon ORDER BY b.m DESC LIMIT $n',
+    { n: nBlocks },
+  ).rows;
+  const blocks = rawBlocks.map((b) => {
+    const segs = run(
+      'MATCH (x:Junction {block: $bid})-[:RUN]->(y:Junction {block: $bid}) RETURN [[x.loc.latitude, x.loc.longitude], [y.loc.latitude, y.loc.longitude]] AS seg LIMIT 450',
+      { bid: b.id },
+    ).rows.map((s) => s.seg);
+    let near = run(
+      'MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1',
+      { bid: b.id },
+    ).rows;
+    if (!near.length) {
+      near = run(
+        'WITH point({latitude: $lat, longitude: $lon}) AS c MATCH (p:Place) WHERE point.distance(p.loc, c) < 1500 RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1',
+        { lat: b.lat, lon: b.lon },
+      ).rows;
+    }
+    return {
+      id: Number(b.id),
+      m: Number(b.m),
+      carfree_pct: Math.round(100 * Number(b.carfree_m) / Math.max(1, Number(b.m))),
+      lit_pct: Math.round(100 * Number(b.lit_m) / Math.max(1, Number(b.m))),
+      lat: Number(b.lat),
+      lon: Number(b.lon),
+      place: near[0] ? near[0].name : `Block #${b.id}`,
+      segments: segs,
+    };
+  });
+
+  return {
+    blocks,
+    bottlenecks,
+    summary: {
+      total_blocks: Number(stats.total_blocks || 0),
+      total_uninterrupted_km: Number(stats.total_km || 0),
+      signal_links: Number(sigLinks.n || 0),
+      top_merged_km: bottlenecks.length ? Math.round(bottlenecks[0].merged_m / 100) / 10 : 0,
+    },
+    cypher: bottleneckCypher,
+    ms: Math.round((performance.now() - t0) * 10) / 10,
+  };
+}
+
 onmessage = (e) => {
   const msg = e.data || {};
   if (msg.cmd === 'load_zone') {
@@ -935,6 +1117,30 @@ onmessage = (e) => {
   }
   if (msg.cmd === 'clear_memory') {
     postMessage({ type: 'memory', memory: clearMemory() });
+    return;
+  }
+  if (msg.cmd === 'xray') {
+    try {
+      postMessage({ type: 'xray_result', reqId: msg.reqId, data: graphXray() });
+    } catch (err) {
+      if (isWasmTrap(err)) {
+        postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });
+        return;
+      }
+      postMessage({ type: 'xray_result', reqId: msg.reqId, error: String(err.message || err) });
+    }
+    return;
+  }
+  if (msg.cmd === 'cypher') {
+    try {
+      postMessage({ type: 'cypher_result', reqId: msg.reqId, data: runReadonlyCypher(msg.query, msg.target || 'city') });
+    } catch (err) {
+      if (isWasmTrap(err)) {
+        postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });
+        return;
+      }
+      postMessage({ type: 'cypher_result', reqId: msg.reqId, error: String(err.message || err) });
+    }
     return;
   }
   if (msg.cmd === 'tool') {

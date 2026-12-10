@@ -202,6 +202,40 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
             clear_local_sessions()
         return JSONResponse(memory.get_profile())
 
+    async def api_xray(request: Request):
+        cid, _ = _resolve_city(request.query_params.get("city"))
+        data = await workers[cid].arun(lambda pl: pl.graph_xray())
+        data["city"] = cid
+        return JSONResponse(data)
+
+    async def api_cypher(request: Request):
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
+        query = str(body.get("query", "")).strip()
+        target = str(body.get("target") or "city").strip().lower()
+        if target not in ("city", "memory"):
+            return JSONResponse({"error": "target must be 'city' or 'memory'"}, status_code=400)
+        cid, meta = _resolve_city(body.get("city"))
+        try:
+            if target == "memory":
+                res = memory.run_readonly_cypher(query)
+                res["target"] = "memory"
+                res["store"] = Path(resolved_memory).name
+            else:
+                res = await workers[cid].arun(lambda pl: pl.run_readonly_cypher(query))
+                res["target"] = "city"
+                res["city"] = cid
+                res["store"] = Path(meta["store"]).name
+            return JSONResponse(res)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse({"error": f"Cypher error: {exc}"}, status_code=400)
+
     async def api_gpx(request: Request):
         try:
             body = await request.json()
@@ -236,6 +270,8 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         Route("/api/session", api_session, methods=["GET"]),
         Route("/api/coach", api_coach, methods=["POST"]),
         Route("/api/memory", api_memory, methods=["GET", "DELETE"]),
+        Route("/api/xray", api_xray, methods=["GET"]),
+        Route("/api/cypher", api_cypher, methods=["POST"]),
         Route("/api/gpx", api_gpx, methods=["POST"]),
         Mount("/", app=StaticFiles(directory=str(_web_dir()), html=True), name="web"),
     ]
