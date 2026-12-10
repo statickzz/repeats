@@ -45,7 +45,7 @@
   }
   .intro-hero {
     position: relative;
-    height: 165vh;
+    height: 132vh;
     background: var(--stone-50);
     border-bottom: 1px solid var(--stone-200);
   }
@@ -187,17 +187,17 @@
   .runner-lane {
     position: relative;
     width: 100%;
-    height: 220px;
+    height: 295px;
     flex-shrink: 0;
-    margin-bottom: 24px;
+    margin-bottom: 20px;
     border-bottom: 1px solid var(--stone-200);
   }
   .runner-mover {
     position: absolute;
     left: 0;
-    bottom: -3px;
-    width: 180px;
-    height: 215px;
+    bottom: -4px;
+    width: 245px;
+    height: 290px;
     will-change: transform;
     pointer-events: none;
   }
@@ -216,13 +216,13 @@
     .intro-top { grid-template-columns: 1fr; gap: 18px; }
   }
   @media (max-width: 640px) {
-    .intro-hero { height: 145vh; }
+    .intro-hero { height: 125vh; }
     .intro-inner { padding: 16px 16px 0; }
     .intro-facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .intro-fact { padding: 9px 10px; }
     .intro-fact-val { font-size: 16px; }
-    .runner-lane { height: 150px; margin-bottom: 16px; }
-    .runner-mover { width: 125px; height: 150px; }
+    .runner-lane { height: 195px; margin-bottom: 14px; }
+    .runner-mover { width: 165px; height: 195px; }
   }
   .shell {
     display: flex;
@@ -2184,11 +2184,11 @@ function initScrollRunner() {
   function renderFrame(p) {
     const clamped = Math.max(0, Math.min(1, p));
     const laneW = lane.clientWidth || window.innerWidth;
-    const moverW = mover.offsetWidth || 180;
-    const startX = Math.max(16, Math.round(laneW * 0.14));
-    const endX = Math.max(startX + 120, Math.round(laneW - moverW - Math.max(16, laneW * 0.04)));
+    const moverW = mover.offsetWidth || 245;
+    const startX = Math.max(12, Math.round(laneW * 0.08));
+    const endX = Math.max(startX + 120, Math.round(laneW - moverW - Math.max(12, laneW * 0.03)));
     const x = startX + clamped * (endX - startX);
-    const phi = 0.45 + clamped * 7.0 * Math.PI;
+    const phi = 0.45 + clamped * 6.5 * Math.PI;
     const bounce = -Math.abs(Math.sin(phi)) * 4.5;
 
     mover.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
