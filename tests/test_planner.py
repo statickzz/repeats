@@ -119,9 +119,12 @@ def test_mcp_server_roundtrip():
         proc.wait(timeout=10)
 
 
-def test_workout_parser_and_local_coach():
+def test_workout_parser_and_local_coach(monkeypatch):
     import asyncio
     from repeats.agent import ask_coach, parse_workout_prompt
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
 
     p = parse_workout_prompt("4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge")
     assert p["kind"] == "intervals"
