@@ -24,6 +24,13 @@ except ImportError:
     pass
 
 KNOWN_PLACES = (
+    # Paris landmarks
+    "parc des buttes-chaumont", "buttes-chaumont", "buttes chaumont", "jardin du luxembourg",
+    "luxembourg", "bois de boulogne", "bois de vincennes", "quai de la tournelle",
+    "quais de seine", "champs-elysees", "champs elysees", "montmartre", "parc monceau",
+    "parc montsouris", "canal saint-martin", "tuileries", "jardin des tuileries",
+    "champ de mars", "bastille", "republique", "trocadero", "bercy", "la villette",
+    # Bordeaux landmarks
     "parc du mirail", "parc de la mairie", "parc bordelais", "jardin public",
     "bordeaux riverfront", "riverfront", "quais de bordeaux", "quai des chartrons",
     "place des quinconces", "quinconces", "chartrons", "bastide", "lormont", "cenon",
@@ -31,12 +38,12 @@ KNOWN_PLACES = (
     "darwin", "bordeaux lac", "quais",
 )
 
-COACH_INSTRUCTION = """You are repeats, an expert running coach backed by a local Relate graph database of Bordeaux.
+COACH_INSTRUCTION_TEMPLATE = """You are repeats, an expert running coach backed by a local Relate graph database of {city_name}.
 Always call the provided graph tools before answering — never invent street names, distances, or elevation numbers.
 Always reply in clean, concise English and NEVER use emojis.
 You support multi-turn conversations: when the runner adjusts a previous request (e.g. "actually on soft ground", "make it 600 m", "switch to hill repeats"), carry over unchanged preferences from earlier turns and call `plan_session` again.
 Workflow:
-1. Understand the runner's workout (intervals, hill repeats, or long run), number of reps, target block distance (compute it if they give duration + pace, e.g. 4 min at 4:15/km = 941 m), location, and preferences (night lighting, soft surface).
+1. Understand the runner's workout (intervals, hill repeats, or long run), number of reps, target block distance (compute it if they give duration + pace, e.g. 4 min at 4:15/km = 941 m), location inside {city_name}, and preferences (night lighting, soft surface).
 2. Call `plan_session` with the resolved parameters. If the place name is ambiguous or fails, call `find_place` first.
 3. Reply concisely in English with zero emojis: name the chosen spot, give the key numbers (distance, elevation, car-free %, avoided traffic lights), mention approach + nearest water/tram + full workout total, and briefly explain how the graph connected the context."""
 
@@ -48,11 +55,11 @@ def _ascii_lower(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
-def parse_workout_prompt(prompt: str, previous: dict | None = None) -> dict:
+def parse_workout_prompt(prompt: str, previous: dict | None = None, default_where: str = "quinconces") -> dict:
     """Extract structured workout parameters, optionally merging onto a previous turn."""
     low = _ascii_lower(prompt)
     base = dict(previous) if previous else {
-        "where": "quinconces",
+        "where": default_where,
         "kind": "intervals",
         "length_m": 900,
         "lit_priority": False,
@@ -192,27 +199,28 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict) -> str:
 
 
 async def ask_coach(store: str, prompt: str, api_key: str | None = None,
-                    model: str | None = None, session_id: str | None = None) -> dict:
+                    model: str | None = None, session_id: str | None = None,
+                    city_name: str = "Bordeaux", default_where: str = "quinconces") -> dict:
     """Answer a runner's request using Google ADK + Gemini or the multi-turn local fallback."""
     sid = session_id or uuid.uuid4().hex
     key = (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
     chosen_model = (model or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     prev = _LOCAL_SESSIONS.get(sid)
-    parsed = parse_workout_prompt(prompt, previous=prev)
+    parsed = parse_workout_prompt(prompt, previous=prev, default_where=default_where)
     _LOCAL_SESSIONS[sid] = parsed
 
     if not key:
-        return _run_local_fallback(store, prompt, parsed, sid)
+        return _run_local_fallback(store, prompt, parsed, sid, default_where)
 
     try:
-        return await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid)
+        return await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid, city_name, default_where)
     except Exception as exc:
-        fallback = _run_local_fallback(store, prompt, parsed, sid)
+        fallback = _run_local_fallback(store, prompt, parsed, sid, default_where)
         fallback["llm_error"] = f"{type(exc).__name__}: {exc}"
         return fallback
 
 
-def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id: str) -> dict:
+def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id: str, default_where: str = "quinconces") -> dict:
     planner = Planner(store)
     try:
         try:
@@ -227,10 +235,10 @@ def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id: str) 
                 reps=parsed.get("reps"),
             )
         except LookupError:
-            parsed = {**parsed, "where": "quinconces"}
+            parsed = {**parsed, "where": default_where}
             _LOCAL_SESSIONS[session_id] = parsed
             plan = planner.session(
-                "quinconces",
+                default_where,
                 kind=parsed["kind"],
                 length=parsed["length_m"],
                 geometry=True,
@@ -263,7 +271,8 @@ def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id: str) 
 
 
 async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
-                          parsed: dict, session_id: str) -> dict:
+                          parsed: dict, session_id: str, city_name: str = "Bordeaux",
+                          default_where: str = "quinconces") -> dict:
     global _ADK_SESSION_SERVICE
     from google.adk.agents import LlmAgent
     from google.adk.runners import Runner
@@ -323,7 +332,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         agent = LlmAgent(
             name="repeats_coach",
             model=model,
-            instruction=COACH_INSTRUCTION,
+            instruction=COACH_INSTRUCTION_TEMPLATE.format(city_name=city_name),
             tools=[find_place, plan_session],
         )
         app_name = "repeats"
@@ -349,7 +358,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
 
     plan = captured["plan"]
     if plan is None:
-        fallback = _run_local_fallback(store, prompt, parsed, session_id)
+        fallback = _run_local_fallback(store, prompt, parsed, session_id, default_where)
         plan = fallback["plan"]
 
     return {

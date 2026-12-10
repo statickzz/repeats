@@ -1,7 +1,8 @@
-"""Local web server (`repeats ui`) exposing the full Relate graph and Gemini ADK Coach."""
+"""Local web server (`repeats ui`) exposing loaded Relate city graphs and Gemini ADK Coach."""
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -11,6 +12,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .agent import ask_coach
+from .cities import discover_cities, point_in_bounds
 from .planner import Planner, to_gpx
 
 
@@ -23,10 +25,15 @@ def _web_dir() -> Path:
     raise FileNotFoundError("web/ directory not found")
 
 
-def create_app(store: str) -> Starlette:
-    store_path = str(Path(store).resolve())
+def _parse_latlon(text: str) -> tuple[float, float] | None:
+    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
+    return (float(m.group(1)), float(m.group(2))) if m else None
 
-    def stats() -> dict:
+
+def create_app(store: str) -> Starlette:
+    cities, default_city = discover_cities(store)
+
+    def _stats(store_path: str) -> dict:
         pl = Planner(store_path)
         try:
             j = pl._q("MATCH (j:Junction) RETURN count(j) AS n")[0]["n"]
@@ -36,14 +43,31 @@ def create_app(store: str) -> Starlette:
         finally:
             pl.close()
 
-    graph_stats = stats()
+    city_info: dict[str, dict] = {}
+    for cid, meta in cities.items():
+        city_info[cid] = {
+            "id": cid,
+            "name": meta["name"],
+            "store": Path(meta["store"]).name,
+            "center": meta["center"],
+            "bounds": meta["bounds"],
+            "default_where": meta["default_where"],
+            "presets": meta["presets"],
+            **_stats(meta["store"]),
+        }
+
+    def _resolve_city(cid: str | None) -> tuple[str, dict]:
+        chosen = cid if cid in cities else default_city
+        return chosen, cities[chosen]
 
     async def health(_request: Request):
+        cur = city_info[default_city]
         return JSONResponse({
             "mode": "local",
-            "store": Path(store_path).name,
+            "default_city": default_city,
+            "cities": city_info,
             "has_gemini_key": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
-            **graph_stats,
+            **cur,
         })
 
     async def api_session(request: Request):
@@ -51,16 +75,24 @@ def create_app(store: str) -> Starlette:
         where = q.get("where", "").strip()
         if not where:
             return JSONResponse({"error": "Missing 'where' parameter"}, status_code=400)
+        cid, meta = _resolve_city(q.get("city"))
+        coords = _parse_latlon(where)
+        if coords and not point_in_bounds(meta["bounds"], coords[0], coords[1]):
+            return JSONResponse(
+                {"error": f"That point is outside the loaded {meta['name']} graph. Click inside the highlighted zone or switch city."},
+                status_code=400,
+            )
         kind = q.get("kind", "intervals")
         length = int(q.get("length", 5000 if kind == "long" else 900))
         lit_priority = q.get("lit", "false").lower() in ("1", "true", "yes")
         surface = q.get("surface", "any")
-        pl = Planner(store_path)
+        pl = Planner(meta["store"])
         try:
             plan = pl.session(
                 where, kind=kind, length=length, geometry=True,
                 lit_priority=lit_priority, surface=surface, include_trace=True,
             )
+            plan["city"] = cid
             return JSONResponse(plan)
         except LookupError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
@@ -72,10 +104,15 @@ def create_app(store: str) -> Starlette:
         prompt = str(body.get("prompt", "")).strip()
         if not prompt:
             return JSONResponse({"error": "Missing 'prompt'"}, status_code=400)
+        cid, meta = _resolve_city(body.get("city"))
         api_key = body.get("api_key") or None
         model = body.get("model") or None
         session_id = body.get("session_id") or None
-        result = await ask_coach(store_path, prompt, api_key=api_key, model=model, session_id=session_id)
+        result = await ask_coach(
+            meta["store"], prompt, api_key=api_key, model=model,
+            session_id=session_id, city_name=meta["name"], default_where=meta["default_where"],
+        )
+        result["city"] = cid
         return JSONResponse(result)
 
     async def api_gpx(request: Request):

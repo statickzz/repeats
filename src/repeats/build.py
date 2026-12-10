@@ -29,7 +29,9 @@ from collections import Counter, defaultdict
 import osmium
 import relate
 
-os.environ.setdefault("RELATE_DURABILITY_MODE", "snapshot")  # a rerunnable bulk load needs no per-commit fsync
+from .elevation import fetch_global_elevations, fetch_ign_elevations, in_france
+
+os.environ.setdefault("RELATE_DURABILITY_MODE", "snapshot")
 PBF, FINAL, CACHE = sys.argv[1], sys.argv[2], sys.argv[3]
 STORE = FINAL[:-3] + ".build.rl"
 S, W, N, E = (map(float, sys.argv[4:8]) if len(sys.argv) >= 8 else (44.78, -0.70, 44.94, -0.44))
@@ -296,27 +298,17 @@ os.makedirs(CACHE, exist_ok=True)
 ele_path = os.path.join(CACHE, "elevation.json")
 ele = {int(k): v for k, v in json.load(open(ele_path)).items()} if os.path.exists(ele_path) else {}
 missing = [n for n in used if n not in ele]
-for i in range(0, len(missing), 5000):
-    chunk = missing[i:i + 5000]
-    body = json.dumps({"lon": "|".join(f"{p.coords[n][1]:.6f}" for n in chunk),
-                       "lat": "|".join(f"{p.coords[n][0]:.6f}" for n in chunk),
-                       "resource": "ign_rge_alti_wld", "delimiter": "|", "zonly": "true"}).encode()
-    for attempt in range(4):
-        try:
-            req = urllib.request.Request(
-                "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json", data=body,
-                headers={"Content-Type": "application/json", "User-Agent": "repeats-graph-build"})
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                vals = json.loads(resp.read())["elevations"]
-            break
-        except Exception as ex:
-            log(f"   elevation retry {attempt + 1}: {str(ex)[:80]}")
-            time.sleep(5 + 5 * attempt)
-    else:
-        raise SystemExit("elevation service failed")
+use_ign = in_france(S, W, N, E)
+chunk_size = 5000 if use_ign else 500
+log(f"elevation source: {'IGN RGE ALTI (France)' if use_ign else 'Open-Meteo Copernicus DEM (global)'}, {len(missing)} missing")
+for i in range(0, len(missing), chunk_size):
+    chunk = missing[i:i + chunk_size]
+    coords = [p.coords[n] for n in chunk]
+    vals = fetch_ign_elevations(coords) if use_ign else fetch_global_elevations(coords)
     ele.update({n: float(v) for n, v in zip(chunk, vals)})
     json.dump(ele, open(ele_path, "w"))
-    time.sleep(0.5)
+    if use_ign:
+        time.sleep(0.5)
 log(f"elevation: {len(missing)} fetched, {len(ele)} cached")
 
 # ------------------------------------------------------------------ 4. load
@@ -377,8 +369,18 @@ WITH f, r WHERE r.j IS NOT NULL MATCH (j:Junction {id: r.j}) CREATE (f)-[:AT {m:
 log(f"loaded: {len(junctions)} junctions, {len(segments)} segments, {len(places)} places, {len(streets)} streets")
 
 # ------------------------------------------------------------------ 5. derive in Cypher
-conn.execute("MATCH (j:Junction) SET j.cardeg = COUNT { (j)-[s:SEG]-() WHERE s.kind IN $car }", {"car": CAR})
-conn.execute("MATCH (j:Junction) SET j.freedeg = COUNT { (j)-[s:SEG]-() WHERE s.tier = 1 }")
+# Batch degree updates in chunks of 40k to stay well below Relate's 100k nested-evaluation budget.
+all_jids = [j["id"] for j in junctions]
+for i in range(0, len(all_jids), 40000):
+    batch = all_jids[i:i + 40000]
+    conn.execute(
+        "UNWIND $ids AS id MATCH (j:Junction {id: id}) SET j.cardeg = COUNT { (j)-[s:SEG]-() WHERE s.kind IN $car }",
+        {"ids": batch, "car": CAR},
+    )
+    conn.execute(
+        "UNWIND $ids AS id MATCH (j:Junction {id: id}) SET j.freedeg = COUNT { (j)-[s:SEG]-() WHERE s.tier = 1 }",
+        {"ids": batch},
+    )
 # A runner must stop, or at least look, at: a mapped crossing or traffic light; a junction of roads;
 # a path that crosses a road without a mapped crossing; a main road or rails met at grade; a gate.
 conn.execute("""MATCH (j:Junction) SET j.stop = (j.crossing OR j.signal OR j.cardeg >= 3 OR j.banned

@@ -109,7 +109,8 @@ You can also query the **Google ADK + Gemini** coach directly from the CLI:
 
 ## How It Uses Relate
 
-- **Mode:** Single portable file ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 109,198 nodes, 330,954 relationships). Committed directly to the repo — no external database server required.
+- **Mode:** Portable single-file city graphs committed directly to the repo — **Paris** ([data/paris.rl](data/paris.rl), 35 MB, 209,512 junctions) and **Bordeaux** ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,173 junctions). No external database server required.
+- **Any city on Earth:** `repeats.build` automatically uses **IGN RGE ALTI** inside France and **Open-Meteo (Copernicus DEM)** worldwide, so you can build a portable `.rl` graph for London, New York, San Francisco, or Tokyo in one command.
 - **Relate features used:** point indexes & `point.distance`, full-text indexes with accent folding & fuzzy matching, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, Python embedded client, `relate clone` compaction (91 MB → 18 MB), and the WebAssembly browser build.
 - **Key performance invariant measured:** filter paths with **relationship types** (`[:RUN]`, `[:RUN|CROSS]`), never with a per-hop predicate. The same long-route search timed out after **30 s** with a per-hop condition and runs in **< 200 ms** over `[:RUN|CROSS]`.
 
@@ -135,14 +136,14 @@ You can also query the **Google ADK + Gemini** coach directly from the CLI:
 
 During auditing against OSM data, v1 had a 45 % false-positive rate where footpaths met roads without mapped crossings or passed gates. Tightening the `[:RUN]` definition eliminated those cases; altitudes were cross-checked against Copernicus 30 m (0.9 m median absolute difference).
 
-## Rebuild the Graph
+## Build Any City on Earth
 
 ```bash
 uv pip install -e ".[build]"
-curl -L -o Bordeaux.osm.pbf https://download.bbbike.org/osm/bbbike/Bordeaux/Bordeaux.osm.pbf
-RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Bordeaux.osm.pbf data/bordeaux.rl cache
-.venv/bin/python -m repeats.slice data/bordeaux.rl web/slice_centre.json 44.8440 -0.5738 3000
-.venv/bin/python -m repeats.slice data/bordeaux.rl web/slice.json 44.86247 -0.49495 3500
+# Example: Paris (IGN elevation inside France; Open-Meteo Copernicus DEM automatically used worldwide)
+curl -L -o Paris.osm.pbf https://download.bbbike.org/osm/bbbike/Paris/Paris.osm.pbf
+RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Paris.osm.pbf data/paris.rl cache/paris 48.815 2.245 48.902 2.418
+.venv/bin/python -m repeats.slice data/paris.rl web/slice_paris.json 48.874 2.376 1700
 ```
 
 ## Data Sources & License

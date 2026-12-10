@@ -54,9 +54,13 @@ def main(argv=None):
     if a.cmd == "serve":
         return serve([a.store])
     if a.cmd == "ui":
+        from pathlib import Path
         from .server import run_server
 
-        return run_server(a.store, host=a.host, port=a.port)
+        store = a.store
+        if store == "data/bordeaux.rl" and Path("data/paris.rl").exists():
+            store = "data/paris.rl"
+        return run_server(store, host=a.host, port=a.port)
     if a.cmd == "coach":
         res = asyncio.run(ask_coach(a.store, a.prompt, model=a.model))
         main_part = (res.get("plan") or {}).get("main")

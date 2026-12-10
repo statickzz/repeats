@@ -90,13 +90,14 @@ const GENERIC = new Set(['parc', 'park', 'rue', 'avenue', 'boulevard', 'place', 
   'des', 'la', 'le', 'les', 'd', 'l', 'the', 'of', 'near']);
 
 const SLICES = {
+  paris: './slice_paris.json',
   centre: './slice_centre.json',
   mirail: './slice.json',
 };
 
 let wasmReady = false;
 let db = null;
-let currentZone = 'centre';
+let currentZone = 'paris';
 
 function run(statement, params) {
   const t = performance.now();
@@ -305,4 +306,4 @@ onmessage = (e) => {
   }
 };
 
-boot('centre').catch((err) => postMessage({ type: 'fatal', error: String(err.message || err) }));
+boot('paris').catch((err) => postMessage({ type: 'fatal', error: String(err.message || err) }));

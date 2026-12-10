@@ -174,3 +174,15 @@ def test_web_api_endpoints():
     assert c2.status_code == 200
     p2 = c2.json()["parsed"]
     assert p2["where"] == "quai des chartrons" and p2["length_m"] == 600 and p2["lit_priority"] is True
+
+    # Clicking outside the active city coverage returns a clear 400 error.
+    out_of_bounds = client.get("/api/session", params={"where": "40.7128,-74.0060", "city": "bordeaux"})
+    assert out_of_bounds.status_code == 400
+    assert "outside" in out_of_bounds.json()["error"].lower()
+
+
+def test_elevation_region_detection():
+    from repeats.elevation import in_france
+
+    assert in_france(48.815, 2.245, 48.902, 2.418) is True
+    assert in_france(37.70, -122.52, 37.82, -122.35) is False

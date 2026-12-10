@@ -525,6 +525,23 @@
     height: 100%;
   }
   #map { height: 100%; width: 100%; }
+  .map-toast {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 550;
+    background: rgba(28, 25, 23, 0.92);
+    color: #fff;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    display: none;
+    max-width: 90%;
+    text-align: center;
+  }
+  .map-toast.visible { display: block; }
   .map-legend {
     position: absolute;
     bottom: 18px;
@@ -551,7 +568,24 @@
     .chat-panel { width: 100% !important; max-width: 100%; border-top: 1px solid var(--stone-200); }
     .resizer { display: none; }
     .map-stage { height: 45dvh; }
-    .map-legend { display: none; }
+    .map-toast {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 550;
+    background: rgba(28, 25, 23, 0.92);
+    color: #fff;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    display: none;
+    max-width: 90%;
+    text-align: center;
+  }
+  .map-toast.visible { display: block; }
+  .map-legend { display: none; }
   }
 </style>
 </head>
@@ -575,9 +609,8 @@
       </header>
 
       <div id="zone-bar" class="zone-strip">
-        <span style="color:var(--stone-600);font-weight:600">Zone:</span>
-        <button type="button" class="zone-btn active" id="z-centre">Bordeaux Centre &amp; Quais</button>
-        <button type="button" class="zone-btn" id="z-mirail">Parc du Mirail / Lormont</button>
+        <span id="zone-label" style="color:var(--stone-600);font-weight:600">City:</span>
+        <div id="zone-buttons" style="display:flex;gap:6px;flex-wrap:wrap"></div>
       </div>
 
       <div id="chat-body" class="chat-body" role="log" tabindex="0">
@@ -667,6 +700,7 @@
 
   <div class="map-stage">
     <div id="map"></div>
+    <div id="map-toast" class="map-toast" role="status"></div>
     <div class="map-legend">
       <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Workout</span>
       <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approach</span>
@@ -687,6 +721,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 }).addTo(map);
 
 const networkLayer = L.layerGroup().addTo(map);
+const coverageLayer = L.layerGroup().addTo(map);
 const resultsLayer = L.layerGroup().addTo(map);
 const compareLayer = L.layerGroup().addTo(map);
 
@@ -699,6 +734,114 @@ let showCompare = true;
 let clickPoint = null, clickMarker = null;
 let turnCounter = 0;
 const turnPlans = new Map();
+let localCities = {};
+let activeCity = 'paris';
+let activeCoverage = null; // { type: 'box', bounds: [s,w,n,e] } or { type: 'circle', center: [lat,lon], radius }
+let toastTimer = null;
+
+const BROWSER_ZONES = [
+  {
+    id: 'paris',
+    label: 'Paris (Buttes-Chaumont)',
+    defaultWhere: 'parc des buttes-chaumont',
+    presets: [
+      'Hill repeats at Parc des Buttes-Chaumont',
+      'Flat 900 m intervals near Parc des Buttes-Chaumont',
+      'Long run from Parc des Buttes-Chaumont with zero traffic lights',
+    ],
+  },
+  {
+    id: 'centre',
+    label: 'Bordeaux Centre',
+    defaultWhere: 'quinconces',
+    presets: [
+      '4x4 min at 4:15/km tonight along Quai des Chartrons, flat, lit, and zero traffic lights',
+      '10 km long run from Quinconces with zero traffic lights',
+      'Flat 400 m intervals near Jardin Public',
+    ],
+  },
+  {
+    id: 'mirail',
+    label: 'Bordeaux Mirail',
+    defaultWhere: 'parc du mirail',
+    presets: [
+      'Hill repeats at Parc du Mirail',
+      'Flat 900 m intervals near Lormont',
+      'Flat 400 m intervals near Cenon',
+    ],
+  },
+];
+
+function showMapToast(msg) {
+  const el = $('map-toast');
+  el.textContent = msg;
+  el.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), 4200);
+}
+
+function drawCoverageMask(cov) {
+  activeCoverage = cov;
+  coverageLayer.clearLayers();
+  const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+  let hole = [];
+  if (cov.type === 'box') {
+    const [s, w, n, e] = cov.bounds;
+    hole = [[s, w], [s, e], [n, e], [n, w]];
+  } else {
+    const [lat, lon] = cov.center;
+    const dLat = cov.radius / 111320;
+    const dLon = cov.radius / (111320 * Math.cos(lat * Math.PI / 180));
+    for (let i = 0; i < 64; i++) {
+      const a = (2 * Math.PI * i) / 64;
+      hole.push([lat + dLat * Math.sin(a), lon + dLon * Math.cos(a)]);
+    }
+  }
+  L.polygon([world, hole], {
+    color: '#0f766e',
+    weight: 2,
+    dashArray: '6 6',
+    fillColor: '#1c1917',
+    fillOpacity: 0.30,
+    interactive: false,
+  }).addTo(coverageLayer);
+}
+
+function isInsideCoverage(lat, lon) {
+  if (!activeCoverage) return true;
+  if (activeCoverage.type === 'box') {
+    const [s, w, n, e] = activeCoverage.bounds;
+    return lat >= s && lat <= n && lon >= w && lon <= e;
+  }
+  const [cLat, cLon] = activeCoverage.center;
+  const d = map.distance([lat, lon], [cLat, cLon]);
+  return d <= activeCoverage.radius;
+}
+
+function renderPresets(presets) {
+  const ul = document.querySelector('.suggestions');
+  if (!ul || !presets || !presets.length) return;
+  ul.innerHTML = presets.map((p) =>
+    `<li><button type="button" class="suggestion-btn" data-preset="${esc(p)}">${esc(p)}</button></li>`
+  ).join('');
+  ul.querySelectorAll('[data-preset]').forEach((b) => {
+    b.onclick = () => runCoach(b.dataset.preset, true);
+  });
+}
+
+function selectLocalCity(cid) {
+  const meta = localCities[cid];
+  if (!meta) return;
+  activeCity = cid;
+  sessionId = null;
+  $('where').value = meta.default_where || '';
+  renderPresets(meta.presets);
+  drawCoverageMask({ type: 'box', bounds: meta.bounds });
+  map.setView(meta.center, 13);
+  $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => b.classList.toggle('active', b.dataset.cid === cid));
+  const pill = $('mode-pill');
+  pill.textContent = `${meta.name} · ${meta.junctions.toLocaleString()} nodes`;
+}
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1023,9 +1166,25 @@ function parseBrowserPrompt(text) {
   }
   const lit = /\b(soir|nuit|eclaire|night|lit)\b/.test(low);
   const surface = /\b(souple|terre|trail|soft)\b/.test(low) ? 'soft' : 'any';
+  const needParis = /\b(paris|seine|tournelle|luxembourg|buttes|chaumont|montmartre|boulogne|vincennes|tuileries|monceau|montsouris|bastille|republique|champs)\b/.test(low);
   const needMirail = /\b(mirail|lormont|cenon|mairie)\b/.test(low);
-  const where = needMirail ? 'parc du mirail' : (/\b(chartrons|quais|quai)\b/.test(low) ? 'chartrons' : 'quinconces');
-  return { kind, length, lit_priority: lit, surface, where, zone: needMirail ? 'mirail' : 'centre' };
+  const needBdxCentre = /\b(chartrons|quais de bordeaux|quinconces|jardin public|bordeaux)\b/.test(low);
+  let zone = worker ? worker._zone : 'paris';
+  if (needParis) zone = 'paris';
+  else if (needMirail) zone = 'mirail';
+  else if (needBdxCentre) zone = 'centre';
+
+  let where = zone === 'paris' ? 'jardin du luxembourg' : (zone === 'mirail' ? 'parc du mirail' : 'quinconces');
+  if (zone === 'paris') {
+    if (/buttes|chaumont/.test(low)) where = 'buttes-chaumont';
+    else if (/tournelle|seine/.test(low)) where = 'quai de la tournelle';
+    else if (/montmartre/.test(low)) where = 'montmartre';
+    else if (/monceau/.test(low)) where = 'parc monceau';
+    else if (/tuileries/.test(low)) where = 'tuileries';
+  } else if (zone === 'centre' && /chartrons|quais|quai/.test(low)) {
+    where = 'chartrons';
+  }
+  return { kind, length, lit_priority: lit, surface, where, zone };
 }
 
 async function runCoach(promptText, reset = false) {
@@ -1045,7 +1204,7 @@ async function runCoach(promptText, reset = false) {
       const res = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, api_key: apiKey || undefined, session_id: sessionId || undefined }),
+        body: JSON.stringify({ prompt, city: activeCity, api_key: apiKey || undefined, session_id: sessionId || undefined }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Coach request failed');
@@ -1084,7 +1243,7 @@ async function runDirectSearch() {
   setWorking('Querying Relate graph...');
   try {
     if (appMode === 'local') {
-      const qs = new URLSearchParams({ where, kind, length: String(length), lit: String(lit), surface });
+      const qs = new URLSearchParams({ where, city: activeCity, kind, length: String(length), lit: String(lit), surface });
       const res = await fetch(`/api/session?${qs}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Search failed');
@@ -1122,10 +1281,17 @@ function switchBrowserZone(zone) {
 function startWasmMode() {
   appMode = 'wasm';
   $('zone-bar').classList.add('visible');
+  $('zone-label').textContent = 'Zone:';
+  $('zone-buttons').innerHTML = BROWSER_ZONES.map((z) =>
+    `<button type="button" class="zone-btn" data-zone="${z.id}">${esc(z.label)}</button>`
+  ).join('');
+  $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => {
+    b.onclick = () => switchBrowserZone(b.dataset.zone);
+  });
   $('mode-pill').className = 'mode-badge wasm';
   $('mode-pill').textContent = 'Loading...';
   worker = new Worker('./worker.js', { type: 'module' });
-  worker._zone = 'centre';
+  worker._zone = 'paris';
   worker.onmessage = ({ data }) => {
     if (data.type === 'fatal') {
       $('mode-pill').textContent = 'Error';
@@ -1135,9 +1301,12 @@ function startWasmMode() {
     }
     if (data.type === 'ready') {
       worker._zone = data.zone;
+      const zmeta = BROWSER_ZONES.find((z) => z.id === data.zone) || BROWSER_ZONES[0];
       $('mode-pill').textContent = `Browser · ${data.junctions.toLocaleString()} nodes`;
-      $('z-centre').classList.toggle('active', data.zone === 'centre');
-      $('z-mirail').classList.toggle('active', data.zone === 'mirail');
+      $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => b.classList.toggle('active', b.dataset.zone === data.zone));
+      $('where').value = zmeta.defaultWhere;
+      renderPresets(zmeta.presets);
+      drawCoverageMask({ type: 'circle', center: data.center, radius: data.radius });
       networkLayer.clearLayers();
       L.layerGroup(data.network.map((s) => L.polyline([[s[0], s[1]], [s[2], s[3]]], { color: '#94a3b8', weight: 1.3, opacity: 0.45 }))).addTo(networkLayer);
       map.setView(data.center, 14);
@@ -1226,13 +1395,16 @@ async function boot() {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); runCoach(); }
   });
   $('go').onclick = runDirectSearch;
-  $('z-centre').onclick = () => switchBrowserZone('centre');
-  $('z-mirail').onclick = () => switchBrowserZone('mirail');
   document.querySelectorAll('[data-preset]').forEach((b) => {
     b.onclick = () => runCoach(b.dataset.preset, true);
   });
   $('where').oninput = () => { clickPoint = null; if (clickMarker) { clickMarker.remove(); clickMarker = null; } };
   map.on('click', (e) => {
+    if (!isInsideCoverage(e.latlng.lat, e.latlng.lng)) {
+      const cname = appMode === 'local' && localCities[activeCity] ? localCities[activeCity].name : 'active';
+      showMapToast(`Outside the loaded ${cname} graph. Click inside the highlighted zone or switch city.`);
+      return;
+    }
     clickPoint = e.latlng;
     if (clickMarker) clickMarker.remove();
     clickMarker = L.marker(clickPoint).addTo(map);
@@ -1245,8 +1417,20 @@ async function boot() {
     if (res.ok) {
       const info = await res.json();
       appMode = 'local';
+      localCities = info.cities || {};
       $('mode-pill').className = 'mode-badge local';
-      $('mode-pill').textContent = info.has_gemini_key ? 'Gemini ADK · 94k nodes' : `Local · ${info.junctions.toLocaleString()} nodes`;
+      const cityList = Object.values(localCities);
+      if (cityList.length > 0) {
+        $('zone-bar').classList.add('visible');
+        $('zone-label').textContent = 'City:';
+        $('zone-buttons').innerHTML = cityList.map((c) =>
+          `<button type="button" class="zone-btn" data-cid="${esc(c.id)}">${esc(c.name)}</button>`
+        ).join('');
+        $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => {
+          b.onclick = () => selectLocalCity(b.dataset.cid);
+        });
+        selectLocalCity(info.default_city || cityList[0].id);
+      }
       const p = new URLSearchParams(location.search);
       if (p.get('q')) runCoach(p.get('q'), true);
       return;
