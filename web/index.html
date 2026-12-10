@@ -25,8 +25,10 @@
     --red-50: #fef2f2;
     --red-200: #fecaca;
     --red-700: #b91c1c;
+    --amber-50: #fffbeb;
+    --amber-200: #fde68a;
+    --amber-700: #b45309;
     --sky-700: #0369a1;
-    --amber-600: #d97706;
     --chat-width: 480px;
   }
   * { box-sizing: border-box; }
@@ -44,7 +46,6 @@
     overflow: hidden;
   }
 
-  /* Left Chat Pane — modelled on security-learning ChatPane */
   .chat-aside {
     display: flex;
     height: 100%;
@@ -122,13 +123,10 @@
   .chat-aside.collapsed .header-actions,
   .chat-aside.collapsed .chat-body,
   .chat-aside.collapsed .chat-footer,
-  .chat-aside.collapsed .zone-strip { display: none; }
+  .chat-aside.collapsed .zone-strip,
+  .chat-aside.collapsed .memory-strip { display: none; }
 
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
+  .header-actions { display: flex; align-items: center; gap: 4px; }
   .icon-btn {
     display: inline-flex;
     align-items: center;
@@ -145,16 +143,38 @@
   .icon-btn:hover { background: var(--stone-100); color: var(--stone-900); }
   .icon-btn.active { background: var(--teal-50); color: var(--teal-700); }
 
-  .zone-strip {
+  .zone-strip, .memory-strip {
     display: none;
     align-items: center;
     gap: 6px;
-    padding: 8px 16px;
+    padding: 7px 16px;
     border-bottom: 1px solid var(--stone-200);
     background: var(--stone-50);
     font-size: 12px;
+    flex-wrap: wrap;
   }
-  .zone-strip.visible { display: flex; }
+  .zone-strip.visible, .memory-strip.visible { display: flex; }
+  .memory-strip { background: #fff; font-size: 11.5px; }
+  .mem-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--teal-50);
+    color: var(--teal-800);
+    border: 1px solid #ccfbf1;
+    font-weight: 500;
+  }
+  .mem-pill.avoid { background: var(--red-50); color: var(--red-700); border-color: var(--red-200); }
+  .mem-clear {
+    margin-left: auto;
+    border: 0;
+    background: transparent;
+    color: var(--stone-500);
+    font-size: 11px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .mem-clear:hover { color: var(--stone-900); }
+
   .zone-btn {
     font: inherit;
     font-size: 12px;
@@ -172,7 +192,6 @@
     color: var(--teal-800);
   }
 
-  /* Scrollable Conversation Log */
   .chat-body {
     flex: 1;
     min-height: 0;
@@ -189,18 +208,8 @@
     text-align: center;
     padding: 24px 8px;
   }
-  .empty-title {
-    font-size: 18px;
-    font-weight: 600;
-    margin: 0;
-    letter-spacing: -0.01em;
-  }
-  .empty-sub {
-    margin: 6px 0 0;
-    max-width: 340px;
-    font-size: 13.5px;
-    color: var(--stone-600);
-  }
+  .empty-title { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .empty-sub { margin: 6px 0 0; max-width: 350px; font-size: 13.5px; color: var(--stone-600); }
   .suggestions {
     list-style: none;
     margin: 20px 0 0;
@@ -209,7 +218,7 @@
     flex-direction: column;
     gap: 8px;
     width: 100%;
-    max-width: 360px;
+    max-width: 370px;
   }
   .suggestion-btn {
     width: 100%;
@@ -224,10 +233,7 @@
     cursor: pointer;
     transition: border-color 0.15s, background 0.15s;
   }
-  .suggestion-btn:hover {
-    border-color: var(--teal-600);
-    background: var(--teal-50);
-  }
+  .suggestion-btn:hover { border-color: var(--teal-600); background: var(--teal-50); }
 
   .turns {
     list-style: none;
@@ -248,17 +254,21 @@
     line-height: 1.5;
     white-space: pre-wrap;
   }
-  .turn-model {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
+  .turn-model { display: flex; flex-direction: column; gap: 10px; }
   .turn-meta {
     display: flex;
     align-items: center;
     justify-content: space-between;
     font-size: 11px;
     color: var(--stone-500);
+  }
+  .warn-note {
+    border-radius: 8px;
+    background: var(--amber-50);
+    border: 1px solid var(--amber-200);
+    color: var(--amber-700);
+    padding: 6px 10px;
+    font-size: 12px;
   }
   .md-body { font-size: 13.5px; line-height: 1.55; color: var(--stone-900); }
   .md-body p { margin: 0 0 8px; }
@@ -267,7 +277,6 @@
   .md-body ul { margin: 4px 0 8px; padding-left: 18px; }
   .md-body li { margin-bottom: 3px; }
 
-  /* Structured white card inside assistant turn (inspired by ModelTurnView) */
   .turn-card {
     overflow: hidden;
     border-radius: 12px;
@@ -286,11 +295,7 @@
   }
   .turn-card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 
-  .metrics-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-  }
+  .metrics-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .metric-box {
     background: var(--stone-50);
     border: 1px solid var(--stone-200);
@@ -313,13 +318,8 @@
   .stripe.teal { background: var(--teal-700); }
   .stripe.red { background: var(--red-700); }
   .stripe.sky { background: var(--sky-700); }
-  .stripe.amber { background: var(--amber-600); }
 
-  .compare-split {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
+  .compare-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .cmp-box {
     border-radius: 8px;
     padding: 6px 8px;
@@ -365,12 +365,7 @@
   .pill-btn.primary { background: var(--teal-700); border-color: var(--teal-700); color: #fff; }
   .pill-btn.primary:hover { background: var(--teal-800); }
 
-  .followups {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 2px;
-  }
+  .followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
   .followup-chip {
     font: inherit;
     font-size: 12px;
@@ -387,11 +382,7 @@
   .hop-node { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--stone-100); }
   .hop-rel { font: 10.5px/1.2 ui-monospace, monospace; color: var(--teal-700); background: var(--teal-50); padding: 2px 5px; border-radius: 5px; }
 
-  details.turn-details {
-    border-top: 1px solid var(--stone-200);
-    padding: 8px 12px;
-    font-size: 12px;
-  }
+  details.turn-details { border-top: 1px solid var(--stone-200); padding: 8px 12px; font-size: 12px; }
   details.turn-details summary { cursor: pointer; font-weight: 600; color: var(--stone-700); }
   details.turn-details pre {
     font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -404,7 +395,6 @@
     color: var(--stone-700);
   }
 
-  /* Pinned Footer Composer */
   .chat-footer {
     border-top: 1px solid var(--stone-200);
     padding: 12px;
@@ -493,12 +483,7 @@
     max-height: 150px;
   }
   .composer textarea::placeholder { color: var(--stone-500); }
-  .composer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 4px 8px 8px;
-  }
+  .composer-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px; }
   .composer-left { display: flex; align-items: center; gap: 4px; }
   .send-btn {
     display: inline-flex;
@@ -517,13 +502,7 @@
   .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .composer-hint { margin: 7px 4px 0; font-size: 11.5px; color: var(--stone-500); }
 
-  /* Right Map Area */
-  .map-stage {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-  }
+  .map-stage { position: relative; flex: 1; min-width: 0; height: 100%; }
   #map { height: 100%; width: 100%; }
   .map-toast {
     position: absolute;
@@ -568,24 +547,7 @@
     .chat-panel { width: 100% !important; max-width: 100%; border-top: 1px solid var(--stone-200); }
     .resizer { display: none; }
     .map-stage { height: 45dvh; }
-    .map-toast {
-    position: absolute;
-    top: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 550;
-    background: rgba(28, 25, 23, 0.92);
-    color: #fff;
-    border-radius: 10px;
-    padding: 8px 14px;
-    font-size: 12.5px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-    display: none;
-    max-width: 90%;
-    text-align: center;
-  }
-  .map-toast.visible { display: block; }
-  .map-legend { display: none; }
+    .map-legend { display: none; }
   }
 </style>
 </head>
@@ -613,14 +575,20 @@
         <div id="zone-buttons" style="display:flex;gap:6px;flex-wrap:wrap"></div>
       </div>
 
+      <div id="memory-bar" class="memory-strip" aria-label="Relate runner memory">
+        <span style="color:var(--stone-600);font-weight:600">Memory:</span>
+        <div id="memory-pills" style="display:flex;gap:5px;flex-wrap:wrap"></div>
+        <button type="button" class="mem-clear" id="clear-memory">Clear</button>
+      </div>
+
       <div id="chat-body" class="chat-body" role="log" tabindex="0">
         <div id="empty-state" class="empty-state">
           <p class="empty-title">Where should you run today?</p>
           <p class="empty-sub">Describe your workout or pick an example. The Relate graph finds an uninterrupted spot with zero traffic lights.</p>
           <ul class="suggestions">
-            <li><button type="button" class="suggestion-btn" data-preset="4x4 min at 4:15/km tonight along Quai des Chartrons, flat, lit, and zero traffic lights">4x4 min at 4:15/km tonight along Quai des Chartrons, flat and lit</button></li>
-            <li><button type="button" class="suggestion-btn" data-preset="Hill repeats at Parc du Mirail">Uninterrupted hill repeats at Parc du Mirail</button></li>
-            <li><button type="button" class="suggestion-btn" data-preset="10 km long run from Quinconces with zero traffic lights">10 km long run from Quinconces with zero traffic lights</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="4x4 min at 4:15/km tonight near Champ de Mars, flat, lit, and zero traffic lights">4x4 min at 4:15/km tonight near Champ de Mars, flat and lit</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="Hill repeats at Parc des Buttes-Chaumont">Uninterrupted hill repeats at Parc des Buttes-Chaumont</button></li>
+            <li><button type="button" class="suggestion-btn" data-preset="10 km long run from Jardin du Luxembourg with zero traffic lights">10 km long run from Jardin du Luxembourg with zero traffic lights</button></li>
           </ul>
         </div>
         <ol id="turns" class="turns" style="display:none"></ol>
@@ -634,16 +602,16 @@
         <div id="error-banner" class="error-banner" role="alert"></div>
 
         <div id="key-drawer" class="drawer-panel">
-          <label for="gemini-key">Gemini API Key (Google AI Studio — stays in this tab)</label>
-          <input id="gemini-key" type="password" placeholder="Leave empty to use .env or the local fallback">
-          <p style="margin:6px 0 0;font-size:11px;color:var(--stone-500)">Default model: <b>gemini-3.5-flash-lite</b> (Google ADK) · Anthropic &amp; OpenAI: <i>planned</i>.</p>
+          <label for="gemini-key">Gemini API Key (Google AI Studio — works in both local &amp; browser-only mode)</label>
+          <input id="gemini-key" type="password" placeholder="Paste your Gemini API key (stays in this browser tab)">
+          <p style="margin:6px 0 0;font-size:11px;color:var(--stone-500)">Model: <b>gemini-3.5-flash-lite</b> with native Relate graph tools and persistent runner memory.</p>
         </div>
 
         <div id="filter-drawer" class="drawer-panel">
           <div class="drawer-grid">
             <div style="grid-column:1/-1">
               <label for="where">Place name (typos tolerated) or click the map</label>
-              <input id="where" value="quinconces" autocomplete="off">
+              <input id="where" value="jardin du luxembourg" autocomplete="off">
             </div>
             <div>
               <label for="kind">Workout</label>
@@ -677,7 +645,7 @@
         </div>
 
         <form id="composer-form" class="composer">
-          <textarea id="prompt" rows="2" placeholder="Describe your workout (e.g. 4x4 min at 4:15/km near Quinconces)..."></textarea>
+          <textarea id="prompt" rows="2" placeholder="Describe your workout (e.g. 4x4 min at 4:15/km near Champ de Mars)..."></textarea>
           <div class="composer-bar">
             <div class="composer-left">
               <button type="button" class="icon-btn" id="toggle-filters" title="Manual filters">
@@ -692,7 +660,7 @@
             </button>
           </div>
         </form>
-        <p class="composer-hint">Enter to send · Shift+Enter for new line · or click the map</p>
+        <p class="composer-hint">Enter to send · Shift+Enter for new line · or click inside the highlighted zone on the map</p>
       </div>
     </div>
     <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize chat pane" tabindex="0"></div>
@@ -713,8 +681,10 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const colors = ['#0f766e', '#0369a1', '#d97706', '#7c3aed'];
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const MEMORY_STORAGE_KEY = 'repeats.runner_memory.v1';
 
-const map = L.map('map', { preferCanvas: true }).setView([44.844, -0.574], 14);
+const map = L.map('map', { preferCanvas: true }).setView([48.8566, 2.3522], 13);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; OpenStreetMap contributors',
   maxZoom: 19,
@@ -729,15 +699,20 @@ let appMode = 'booting';
 let worker = null;
 let sessionId = null;
 let currentPlan = null;
-let selectedIdx = 0;
 let showCompare = true;
 let clickPoint = null, clickMarker = null;
 let turnCounter = 0;
 const turnPlans = new Map();
+const turnSelectedIdx = new Map();
 let localCities = {};
 let activeCity = 'paris';
-let activeCoverage = null; // { type: 'box', bounds: [s,w,n,e] } or { type: 'circle', center: [lat,lon], radius }
+let activeCoverage = null;
 let toastTimer = null;
+let browserState = null;
+let browserChatContents = [];
+let browserMemory = loadStoredMemory();
+let pendingToolResolvers = new Map();
+let nextToolReqId = 1;
 
 const BROWSER_ZONES = [
   {
@@ -747,7 +722,7 @@ const BROWSER_ZONES = [
     presets: [
       'Hill repeats at Parc des Buttes-Chaumont',
       'Flat 900 m intervals near Parc des Buttes-Chaumont',
-      'Long run from Parc des Buttes-Chaumont with zero traffic lights',
+      '4 km long run from Parc des Buttes-Chaumont with zero traffic lights',
     ],
   },
   {
@@ -755,8 +730,8 @@ const BROWSER_ZONES = [
     label: 'Bordeaux Centre',
     defaultWhere: 'quinconces',
     presets: [
-      '4x4 min at 4:15/km tonight along Quai des Chartrons, flat, lit, and zero traffic lights',
-      '10 km long run from Quinconces with zero traffic lights',
+      '4x4 min at 4:15/km tonight near Chartrons, flat, lit, and zero traffic lights',
+      '6 km long run from Quinconces with zero traffic lights',
       'Flat 400 m intervals near Jardin Public',
     ],
   },
@@ -771,6 +746,94 @@ const BROWSER_ZONES = [
     ],
   },
 ];
+
+const BROWSER_GEMINI_TOOLS = [{
+  functionDeclarations: [
+    { name: 'get_runner_profile', description: 'Read persistent runner preferences, avoided spots, and recent workouts from Relate graph memory.', parameters: { type: 'OBJECT', properties: {} } },
+    {
+      name: 'remember_preference',
+      description: 'Store a runner preference in Relate graph memory (e.g. surface="soft", lit_priority="true", target_pace="4:15/km").',
+      parameters: { type: 'OBJECT', properties: { key: { type: 'STRING' }, value: { type: 'STRING' }, note: { type: 'STRING' } }, required: ['key', 'value'] },
+    },
+    {
+      name: 'avoid_place',
+      description: 'Record a spot the runner wants to avoid in Relate graph memory.',
+      parameters: { type: 'OBJECT', properties: { name: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['name'] },
+    },
+    {
+      name: 'find_place',
+      description: 'Resolve a place name in the active Relate browser graph slice.',
+      parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] },
+    },
+    {
+      name: 'find_tracks',
+      description: 'Find nearby athletics tracks in the active Relate browser graph slice.',
+      parameters: { type: 'OBJECT', properties: { where: { type: 'STRING' }, radius_m: { type: 'INTEGER' } }, required: ['where'] },
+    },
+    {
+      name: 'plan_session',
+      description: 'Plan a running session (intervals, hills, or long) over the Relate graph.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          where: { type: 'STRING' },
+          kind: { type: 'STRING', enum: ['intervals', 'hills', 'long'] },
+          length_m: { type: 'INTEGER' },
+          lit_priority: { type: 'BOOLEAN' },
+          surface: { type: 'STRING', enum: ['any', 'paved', 'soft'] },
+          reps: { type: 'INTEGER' },
+        },
+        required: ['where', 'kind'],
+      },
+    },
+    {
+      name: 'save_workout',
+      description: 'Log a workout in the Relate runner memory graph.',
+      parameters: {
+        type: 'OBJECT',
+        properties: { where: { type: 'STRING' }, kind: { type: 'STRING' }, length_m: { type: 'INTEGER' }, summary: { type: 'STRING' } },
+        required: ['where', 'kind', 'length_m', 'summary'],
+      },
+    },
+  ],
+}];
+
+function loadStoredMemory() {
+  try {
+    const raw = localStorage.getItem(MEMORY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : { preferences: {}, preference_details: [], avoided: [], recent_workouts: [] };
+  } catch (_) {
+    return { preferences: {}, preference_details: [], avoided: [], recent_workouts: [] };
+  }
+}
+
+function saveStoredMemory(mem) {
+  if (!mem) return;
+  browserMemory = mem;
+  try { localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(mem)); } catch (_) {}
+}
+
+function renderMemoryBar(mem) {
+  const bar = $('memory-bar');
+  const pills = $('memory-pills');
+  if (!mem) { bar.classList.remove('visible'); return; }
+  const items = [];
+  for (const [k, v] of Object.entries(mem.preferences || {})) {
+    items.push(`<span class="mem-pill">${esc(k)}=${esc(v)}</span>`);
+  }
+  for (const a of (mem.avoided || [])) {
+    items.push(`<span class="mem-pill avoid">avoid: ${esc(a.name)}</span>`);
+  }
+  if ((mem.recent_workouts || []).length) {
+    items.push(`<span class="mem-pill">${mem.recent_workouts.length} logged workout(s)</span>`);
+  }
+  if (!items.length) {
+    bar.classList.remove('visible');
+    return;
+  }
+  pills.innerHTML = items.join('');
+  bar.classList.add('visible');
+}
 
 function showMapToast(msg) {
   const el = $('map-toast');
@@ -814,8 +877,7 @@ function isInsideCoverage(lat, lon) {
     return lat >= s && lat <= n && lon >= w && lon <= e;
   }
   const [cLat, cLon] = activeCoverage.center;
-  const d = map.distance([lat, lon], [cLat, cLon]);
-  return d <= activeCoverage.radius;
+  return map.distance([lat, lon], [cLat, cLon]) <= activeCoverage.radius;
 }
 
 function renderPresets(presets) {
@@ -839,8 +901,7 @@ function selectLocalCity(cid) {
   drawCoverageMask({ type: 'box', bounds: meta.bounds });
   map.setView(meta.center, 13);
   $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => b.classList.toggle('active', b.dataset.cid === cid));
-  const pill = $('mode-pill');
-  pill.textContent = `${meta.name} · ${meta.junctions.toLocaleString()} nodes`;
+  $('mode-pill').textContent = `${meta.name} · ${meta.junctions.toLocaleString()} nodes`;
 }
 
 function esc(s) {
@@ -916,7 +977,6 @@ function renderElevationSvg(profile) {
 
 function drawPlanOnMap(plan, idx = 0) {
   currentPlan = plan;
-  selectedIdx = idx;
   resultsLayer.clearLayers();
   compareLayer.clearLayers();
   const options = plan.options || [];
@@ -964,10 +1024,20 @@ function drawPlanOnMap(plan, idx = 0) {
     L.circleMarker([am.water.lat, am.water.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 })
       .bindPopup(`Drinking water (${Math.round(am.water.m)} m)`).addTo(resultsLayer);
   }
+  if (am.toilets && am.toilets.lat) {
+    L.circleMarker([am.toilets.lat, am.toilets.lon], { radius: 5, color: '#fff', weight: 2, fillColor: '#0f766e', fillOpacity: 1 })
+      .bindPopup(`Public toilets (${Math.round(am.toilets.m)} m)`).addTo(resultsLayer);
+  }
   if (am.tram && am.tram.lat) {
     L.circleMarker([am.tram.lat, am.tram.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#7c3aed', fillOpacity: 1 })
       .bindPopup(`Tram ${esc(am.tram.name)} (${Math.round(am.tram.m)} m)`).addTo(resultsLayer);
   }
+  (plan.tracks || []).forEach((tr) => {
+    if (!tr.lat || !tr.lon) return;
+    const m = L.circleMarker([tr.lat, tr.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#d97706', fillOpacity: 1 })
+      .bindPopup(`${esc(tr.name)} (${tr.len_m || '?'} m${tr.surface ? ', ' + esc(tr.surface) : ''})`).addTo(resultsLayer);
+    bounds.push(m);
+  });
 
   if (bounds.length) map.fitBounds(L.featureGroup(bounds).getBounds().pad(0.35));
   else if (main && main.line && main.line.length) map.fitBounds(L.polyline(main.line).getBounds().pad(0.35));
@@ -1009,12 +1079,15 @@ function appendUserTurn(text) {
   scrollLog();
 }
 
-function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
+function appendModelTurn({ answer, toolCalls, modeLabel, plan, llmError }) {
   $('empty-state').style.display = 'none';
   $('turns').style.display = 'flex';
   $('reset-chat').style.display = 'inline-flex';
   const tid = ++turnCounter;
-  if (plan) turnPlans.set(tid, plan);
+  if (plan) {
+    turnPlans.set(tid, plan);
+    turnSelectedIdx.set(tid, 0);
+  }
 
   const options = (plan && plan.options) || [];
   const main = options[0] || (plan && plan.main);
@@ -1048,7 +1121,16 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
         : `<div class="stripe-row"><span class="stripe red"></span><span><b>${comp.traffic_lights} traffic light(s)</b> within 250 m avoided via <code>[:RUN]</code> segments.</span></div>`;
     }
 
-    const wkHtml = wk ? `<div class="stripe-row"><span class="stripe teal"></span><span><b>Full session:</b> ${esc(wk.label)} · Total <b>${(wk.total_m / 1000).toFixed(1)} km</b> (incl. warm-up &amp; cool-down)</span></div>` : '';
+    const wkHtml = wk ? `<div class="stripe-row"><span class="stripe teal"></span><span><b>Full session:</b> ${esc(wk.label)} · Total <b>${(wk.total_m / 1000).toFixed(1)} km</b></span></div>` : '';
+
+    const amenParts = [];
+    if (am.water_m != null) amenParts.push(`Water ${Math.round(am.water_m)} m`);
+    if (am.toilets_m != null) amenParts.push(`Toilets ${Math.round(am.toilets_m)} m`);
+    if (am.tram) amenParts.push(`Tram ${am.tram.name} ${Math.round(am.tram.m)} m`);
+    if (plan.connectivity && plan.connectivity.linked_blocks) {
+      amenParts.push(`${plan.connectivity.linked_blocks} linked blocks (${plan.connectivity.signal_free_links} signal-free)`);
+    }
+    const amenHtml = amenParts.length ? `<div style="font-size:11.5px;color:var(--stone-600)">${esc(amenParts.join(' · '))}</div>` : '';
 
     const optHtml = options.length > 1 ? `<div class="opt-list">${options.map((o, i) => {
       const desc = plan.kind === 'hills'
@@ -1091,6 +1173,7 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
         ${wkHtml}
         ${compHtml}
         ${renderElevationSvg(main.profile)}
+        ${amenHtml}
         ${optHtml}
       </div>
       <details class="turn-details">
@@ -1100,6 +1183,10 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
     </div>`;
   }
 
+  const warnHtml = llmError
+    ? `<div class="warn-note">Gemini unavailable (${esc(llmError.slice(0, 140))}) — answered with local graph parser instead.</div>`
+    : '';
+
   const li = document.createElement('li');
   li.className = 'turn-model';
   li.innerHTML = `
@@ -1107,12 +1194,13 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
       <span>repeats coach</span>
       <span>${esc(modeLabel || '')}</span>
     </div>
+    ${warnHtml}
     ${answer ? `<div class="md-body">${renderMarkdown(answer)}</div>` : ''}
     ${cardHtml}
     <div class="followups">
       <button type="button" class="followup-chip" data-followup="Switch to 600 m blocks in the same area">Switch to 600 m</button>
-      <button type="button" class="followup-chip" data-followup="Prefer soft park trails instead">Soft park trails</button>
-      <button type="button" class="followup-chip" data-followup="Switch to 6 hill repeats in the same area">6 hill repeats here</button>
+      <button type="button" class="followup-chip" data-followup="Remember I prefer soft park trails">Prefer soft trails</button>
+      <button type="button" class="followup-chip" data-followup="Find nearby athletics tracks">Find tracks nearby</button>
     </div>
   `;
   $('turns').appendChild(li);
@@ -1121,7 +1209,10 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
     b.onclick = () => runCoach(b.dataset.followup, false);
   });
   li.querySelectorAll('[data-show-tid]').forEach((b) => {
-    b.onclick = () => drawPlanOnMap(turnPlans.get(Number(b.dataset.showTid)), 0);
+    b.onclick = () => {
+      const id = Number(b.dataset.showTid);
+      drawPlanOnMap(turnPlans.get(id), turnSelectedIdx.get(id) || 0);
+    };
   });
   li.querySelectorAll('[data-full-gpx]').forEach((b) => {
     b.onclick = () => {
@@ -1131,17 +1222,20 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
   });
   li.querySelectorAll('[data-seg-gpx]').forEach((b) => {
     b.onclick = () => {
-      const p = turnPlans.get(Number(b.dataset.segGpx));
-      const m = p && (p.options[selectedIdx] || p.main);
+      const id = Number(b.dataset.segGpx);
+      const p = turnPlans.get(id);
+      const idx = turnSelectedIdx.get(id) || 0;
+      const m = p && (p.options[idx] || p.main);
       if (m && m.line) downloadGpx(m.line, `repeats-${p.kind}`);
     };
   });
   li.querySelectorAll('.opt-row').forEach((row) => {
     row.onclick = () => {
-      const p = turnPlans.get(Number(row.dataset.tid));
+      const id = Number(row.dataset.tid);
       const idx = Number(row.dataset.idx);
+      turnSelectedIdx.set(id, idx);
       li.querySelectorAll('.opt-row').forEach((r) => r.classList.toggle('active', r === row));
-      drawPlanOnMap(p, idx);
+      drawPlanOnMap(turnPlans.get(id), idx);
     };
   });
 
@@ -1149,42 +1243,140 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan }) {
   scrollLog();
 }
 
-function parseBrowserPrompt(text) {
+function callWorkerTool(name, args) {
+  return new Promise((resolve, reject) => {
+    const reqId = nextToolReqId++;
+    pendingToolResolvers.set(reqId, { resolve, reject });
+    worker.postMessage({ cmd: 'tool', reqId, name, args });
+  });
+}
+
+async function runBrowserGeminiAgent(prompt, apiKey) {
+  const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply concisely in English with zero emojis. Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call find_tracks for tracks, and call plan_session to find routes.`;
+
+  browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
+  const toolCalls = [];
+  let latestPlan = null;
+  let latestTracks = [];
+  let finalText = '';
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  for (let step = 0; step < 5; step++) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents: browserChatContents,
+        tools: BROWSER_GEMINI_TOOLS,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error((data.error && data.error.message) || `Gemini HTTP ${res.status}`);
+    }
+    const cand = data.candidates && data.candidates[0];
+    const parts = (cand && cand.content && cand.content.parts) || [];
+    browserChatContents.push({ role: 'model', parts });
+
+    const fnCalls = parts.filter((p) => p.functionCall);
+    const textParts = parts.filter((p) => p.text).map((p) => p.text);
+    if (!fnCalls.length) {
+      finalText = textParts.join('\n').trim();
+      break;
+    }
+
+    const responseParts = [];
+    for (const part of fnCalls) {
+      const { name, args, id } = part.functionCall;
+      toolCalls.push({ name, args: args || {} });
+      const out = await callWorkerTool(name, args || {});
+      if (out.memory) { saveStoredMemory(out.memory); renderMemoryBar(out.memory); }
+      if (out.plan) latestPlan = out.plan;
+      if (out.tracks) latestTracks = out.tracks;
+      const fr = { name, response: { output: out.error ? { error: out.error } : out.result } };
+      if (id) fr.id = id;
+      responseParts.push({ functionResponse: fr });
+    }
+    browserChatContents.push({ role: 'user', parts: responseParts });
+  }
+
+  if (latestPlan && latestTracks.length) latestPlan.tracks = latestTracks;
+  return { answer: finalText, toolCalls, plan: latestPlan, memory: browserMemory };
+}
+
+function parseBrowserPrompt(text, prevState) {
   const low = text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  let kind = 'intervals';
-  if (/\b(cote|cotes|hill|hills|montee|climb)\b/.test(low)) kind = 'hills';
-  else if (/\b(sortie longue|long run|endurance|10 km|10km)\b/.test(low)) kind = 'long';
-  let length = kind === 'long' ? 3000 : 900;
+  const zmeta = BROWSER_ZONES.find((z) => z.id === (worker ? worker._zone : 'paris')) || BROWSER_ZONES[0];
+  const prefs = (browserMemory && browserMemory.preferences) || {};
+  const base = prevState ? { ...prevState } : {
+    zone: zmeta.id,
+    where: zmeta.defaultWhere,
+    kind: 'intervals',
+    length: 900,
+    lit_priority: String(prefs.lit_priority || '').toLowerCase() === 'true',
+    surface: prefs.surface === 'soft' || prefs.surface === 'paved' ? prefs.surface : 'any',
+    reps: null,
+    wants_tracks: false,
+  };
+
+  let explicitKind = null;
+  if (/\b(cote|cotes|hill|hills|montee|climb)\b/.test(low)) explicitKind = 'hills';
+  else if (/\b(sortie longue|long run|endurance|out and back)\b/.test(low)) explicitKind = 'long';
+  else if (/\b(interval|intervals|fractionne|flat|plat|block|blocks|bloc|blocs)\b/.test(low) || /\b\d{1,2}\s*[x×]\s*\d/.test(low)) explicitKind = 'intervals';
+
+  let kind = explicitKind || base.kind;
+  let length = base.length;
+  if (explicitKind && (!prevState || explicitKind !== base.kind)) {
+    length = kind === 'long' ? 2500 : 900;
+  }
+
+  const repsM = low.match(/\b(\d{1,2})\s*[x×]\s*\d/) || low.match(/\b(\d{1,2})\s*(?:reps|blocks|hills|cotes)\b/);
+  const reps = repsM ? Math.max(1, Math.min(20, Number(repsM[1]))) : base.reps;
+
   const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:min|mn)/);
   const pace = low.match(/(\d)[:'m](\d{2})/);
   if (dur && pace && kind === 'intervals') {
     const d = Number(dur[1]) * 60, p = Number(pace[1]) * 60 + Number(pace[2]);
     if (p >= 150 && p <= 600) length = Math.max(200, Math.min(3000, Math.round(d * 1000 / p)));
   } else {
-    const m = low.match(/\b(\d{3,4})\s*m\b/);
-    if (m && kind === 'intervals') length = Math.max(200, Math.min(3000, Number(m[1])));
+    const kmM = low.match(/(\d+(?:[.,]\d+)?)\s*km\b/);
+    const mM = low.match(/(?:\d+\s*[x×]\s*)?(\d{3,4})\s*m\b/);
+    if (kmM) {
+      const km = parseFloat(kmM[1].replace(',', '.'));
+      if (km >= 3 && !explicitKind) kind = 'long';
+      length = kind === 'long' ? Math.round(km * 500) : Math.max(200, Math.min(3000, Math.round(km * 1000)));
+    } else if (mM && kind === 'intervals') {
+      length = Math.max(200, Math.min(3000, Number(mM[1])));
+    }
   }
-  const lit = /\b(soir|nuit|eclaire|night|lit)\b/.test(low);
-  const surface = /\b(souple|terre|trail|soft)\b/.test(low) ? 'soft' : 'any';
-  const needParis = /\b(paris|seine|tournelle|luxembourg|buttes|chaumont|montmartre|boulogne|vincennes|tuileries|monceau|montsouris|bastille|republique|champs)\b/.test(low);
-  const needMirail = /\b(mirail|lormont|cenon|mairie)\b/.test(low);
-  const needBdxCentre = /\b(chartrons|quais de bordeaux|quinconces|jardin public|bordeaux)\b/.test(low);
-  let zone = worker ? worker._zone : 'paris';
-  if (needParis) zone = 'paris';
-  else if (needMirail) zone = 'mirail';
-  else if (needBdxCentre) zone = 'centre';
 
-  let where = zone === 'paris' ? 'jardin du luxembourg' : (zone === 'mirail' ? 'parc du mirail' : 'quinconces');
-  if (zone === 'paris') {
-    if (/buttes|chaumont/.test(low)) where = 'buttes-chaumont';
-    else if (/tournelle|seine/.test(low)) where = 'quai de la tournelle';
-    else if (/montmartre/.test(low)) where = 'montmartre';
-    else if (/monceau/.test(low)) where = 'parc monceau';
-    else if (/tuileries/.test(low)) where = 'tuileries';
-  } else if (zone === 'centre' && /chartrons|quais|quai/.test(low)) {
-    where = 'chartrons';
+  let lit_priority = base.lit_priority;
+  if (/\b(soir|nuit|eclaire|night|tonight|lit)\b/.test(low)) lit_priority = true;
+  else if (/\b(day|morning|matin)\b/.test(low)) lit_priority = false;
+
+  let surface = base.surface;
+  if (/\b(souple|terre|trail|trails|soft|park)\b/.test(low) && /\b(soft|trail|trails|souple|terre)\b/.test(low)) surface = 'soft';
+  else if (/\b(paved|asphalt|bitume)\b/.test(low)) surface = 'paved';
+
+  const wants_tracks = /\b(track|tracks|oval|piste|athletics)\b/.test(low);
+
+  let zone = base.zone;
+  let where = base.where;
+  if (/\b(buttes|chaumont|villette|paris)\b/.test(low)) { zone = 'paris'; where = 'parc des buttes-chaumont'; }
+  else if (/\b(mirail|lormont|cenon|mairie)\b/.test(low)) { zone = 'mirail'; where = /\blormont\b/.test(low) ? 'lormont' : (/\bcenon\b/.test(low) ? 'cenon' : 'parc du mirail'); }
+  else if (/\b(chartrons|quinconces|jardin public|bordeaux)\b/.test(low)) { zone = 'centre'; where = /chartrons/.test(low) ? 'chartrons' : (/jardin public/.test(low) ? 'jardin public' : 'quinconces'); }
+
+  const prefUpdates = [];
+  if (/\b(remember|prefer|always|save)\b/.test(low)) {
+    if (/\b(night|lit|tonight)\b/.test(low)) prefUpdates.push(['lit_priority', 'true']);
+    if (/\b(soft|trail|trails)\b/.test(low)) prefUpdates.push(['surface', 'soft']);
+    else if (/\b(paved|asphalt)\b/.test(low)) prefUpdates.push(['surface', 'paved']);
   }
-  return { kind, length, lit_priority: lit, surface, where, zone };
+
+  return { zone, where, kind, length, lit_priority, surface, reps, wants_tracks, prefUpdates };
 }
 
 async function runCoach(promptText, reset = false) {
@@ -1193,14 +1385,17 @@ async function runCoach(promptText, reset = false) {
   showError('');
   if (reset) {
     sessionId = null;
+    browserState = null;
+    browserChatContents = [];
     $('turns').innerHTML = '';
   }
   $('prompt').value = '';
   appendUserTurn(prompt);
-  setWorking(appMode === 'local' ? 'Querying the Relate graph...' : 'Running Cypher in your browser...');
-  try {
-    if (appMode === 'local') {
-      const apiKey = $('gemini-key').value.trim();
+  const apiKey = $('gemini-key').value.trim();
+
+  if (appMode === 'local') {
+    setWorking('Querying the Relate graph...');
+    try {
       const res = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1209,23 +1404,66 @@ async function runCoach(promptText, reset = false) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Coach request failed');
       sessionId = data.session_id || sessionId;
+      if (data.memory) renderMemoryBar(data.memory);
       appendModelTurn({
         answer: data.answer,
         toolCalls: data.tool_calls,
-        modeLabel: data.mode === 'gemini-adk' ? `Gemini ADK · ${data.model}` : 'Local parser (no API key)',
+        modeLabel: data.mode === 'gemini-adk' ? `Gemini ADK · ${data.model}` : (data.llm_error ? 'Local fallback (Gemini error)' : 'Local parser (no API key)'),
         plan: data.plan,
+        llmError: data.llm_error,
       });
-    } else if (worker) {
-      const parsed = parseBrowserPrompt(prompt);
-      if (parsed.zone !== worker._zone) await switchBrowserZone(parsed.zone);
-      worker._pendingCoach = parsed;
-      worker.postMessage(parsed);
+    } catch (err) {
+      showError(String(err.message || err));
+    } finally {
+      setWorking('');
+    }
+    return;
+  }
+
+  if (!worker) return;
+
+  // Browser-only mode (GitHub Pages): use live Gemini REST function calling if API key is provided.
+  if (apiKey) {
+    setWorking(`Gemini (${GEMINI_MODEL}) querying Relate WASM in browser...`);
+    try {
+      const parsedHint = parseBrowserPrompt(prompt, browserState);
+      if (parsedHint.zone !== worker._zone) await switchBrowserZone(parsedHint.zone);
+      const out = await runBrowserGeminiAgent(prompt, apiKey);
+      appendModelTurn({
+        answer: out.answer,
+        toolCalls: out.toolCalls,
+        modeLabel: `In-browser Gemini (${GEMINI_MODEL}) + Relate WASM`,
+        plan: out.plan,
+      });
+      setWorking('');
+      return;
+    } catch (err) {
+      const llmErr = String(err.message || err);
+      await runBrowserFallback(prompt, llmErr);
       return;
     }
+  }
+
+  await runBrowserFallback(prompt, null);
+}
+
+async function runBrowserFallback(prompt, llmError) {
+  setWorking('Running Cypher in your browser (Relate WASM)...');
+  try {
+    const parsed = parseBrowserPrompt(prompt, browserState);
+    browserState = parsed;
+    if (parsed.zone !== worker._zone) await switchBrowserZone(parsed.zone);
+    const extraCalls = [];
+    for (const [k, v] of parsed.prefUpdates || []) {
+      const res = await callWorkerTool('remember_preference', { key: k, value: v, note: prompt.slice(0, 100) });
+      if (res.memory) { saveStoredMemory(res.memory); renderMemoryBar(res.memory); }
+      extraCalls.push({ name: 'remember_preference', args: { key: k, value: v } });
+    }
+    worker._pendingCoach = { ...parsed, extraCalls, llmError };
+    worker.postMessage(parsed);
   } catch (err) {
+    setWorking('');
     showError(String(err.message || err));
-  } finally {
-    if (appMode === 'local') setWorking('');
   }
 }
 
@@ -1247,11 +1485,8 @@ async function runDirectSearch() {
       const res = await fetch(`/api/session?${qs}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Search failed');
-      appendModelTurn({
-        answer: (data.evidence || []).join(' · '),
-        modeLabel: 'Direct Relate graph',
-        plan: data,
-      });
+      appendModelTurn({ answer: (data.evidence || []).join(' · '), modeLabel: 'Direct Relate graph', plan: data });
+      setWorking('');
     } else if (worker) {
       worker._pendingCoach = null;
       worker.postMessage({
@@ -1260,12 +1495,10 @@ async function runDirectSearch() {
         lat: clickPoint ? clickPoint.lat : null,
         lon: clickPoint ? clickPoint.lng : null,
       });
-      return;
     }
   } catch (err) {
+    setWorking('');
     showError(String(err.message || err));
-  } finally {
-    if (appMode === 'local') setWorking('');
   }
 }
 
@@ -1273,8 +1506,10 @@ let zoneResolver = null;
 function switchBrowserZone(zone) {
   return new Promise((resolve) => {
     zoneResolver = resolve;
+    browserState = null;
+    browserChatContents = [];
     $('mode-pill').textContent = `Loading ${zone}...`;
-    worker.postMessage({ cmd: 'load_zone', zone });
+    worker.postMessage({ cmd: 'load_zone', zone, memory: browserMemory });
   });
 }
 
@@ -1293,6 +1528,19 @@ function startWasmMode() {
   worker = new Worker('./worker.js', { type: 'module' });
   worker._zone = 'paris';
   worker.onmessage = ({ data }) => {
+    if (data.type === 'tool_result') {
+      const pending = pendingToolResolvers.get(data.reqId);
+      if (pending) {
+        pendingToolResolvers.delete(data.reqId);
+        pending.resolve(data);
+      }
+      return;
+    }
+    if (data.type === 'memory') {
+      saveStoredMemory(data.memory);
+      renderMemoryBar(data.memory);
+      return;
+    }
     if (data.type === 'fatal') {
       $('mode-pill').textContent = 'Error';
       showError(`Relate failed to start: ${data.error}`);
@@ -1306,6 +1554,7 @@ function startWasmMode() {
       $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => b.classList.toggle('active', b.dataset.zone === data.zone));
       $('where').value = zmeta.defaultWhere;
       renderPresets(zmeta.presets);
+      if (data.memory) { saveStoredMemory(data.memory); renderMemoryBar(data.memory); }
       drawCoverageMask({ type: 'circle', center: data.center, radius: data.radius });
       networkLayer.clearLayers();
       L.layerGroup(data.network.map((s) => L.polyline([[s[0], s[1]], [s[2], s[3]]], { color: '#94a3b8', weight: 1.3, opacity: 0.45 }))).addTo(networkLayer);
@@ -1319,15 +1568,28 @@ function startWasmMode() {
     }
     setWorking('');
     if (data.error) { showError(data.error); return; }
+    if (data.memory) { saveStoredMemory(data.memory); renderMemoryBar(data.memory); }
     const pc = worker._pendingCoach;
     worker._pendingCoach = null;
+    const plan = data.plan;
+    if (plan.error) { showError(plan.error); return; }
+    const calls = [...((pc && pc.extraCalls) || [])];
+    if (pc) calls.push({ name: 'plan_session', args: { where: pc.where, kind: pc.kind, length_m: pc.length, lit_priority: pc.lit_priority, surface: pc.surface } });
+    const prefNote = pc && pc.prefUpdates && pc.prefUpdates.length
+      ? `Saved to Relate browser memory (${pc.prefUpdates.map(([k, v]) => `${k}=${v}`).join(', ')}). `
+      : '';
+    const trackNote = plan.tracks && plan.tracks.length
+      ? `Nearby tracks: ${plan.tracks.slice(0, 3).map((t) => `${t.name} (${t.len_m || '?'} m, ${Math.round(t.from_m)} m away)`).join(', ')}. `
+      : '';
     appendModelTurn({
-      answer: pc ? `Computed directly in your browser via Relate (${pc.kind}, target ${pc.length} m) with zero server.` : (data.plan.evidence || []).join(' · '),
-      toolCalls: pc ? [{ name: 'plan_session', args: { where: pc.where, kind: pc.kind, length_m: pc.length } }] : null,
-      modeLabel: 'Browser Relate (zero server)',
-      plan: data.plan,
+      answer: `${prefNote}${trackNote}${(plan.evidence || []).join(' · ')}.`,
+      toolCalls: calls.length ? calls : null,
+      modeLabel: pc && pc.llmError ? 'Browser fallback (Gemini error)' : 'Browser Relate (zero server)',
+      plan,
+      llmError: pc && pc.llmError,
     });
   };
+  worker.postMessage({ cmd: 'load_zone', zone: 'paris', memory: browserMemory });
 }
 
 function initResizerAndCollapse() {
@@ -1382,8 +1644,18 @@ async function boot() {
     const open = $('filter-drawer').classList.toggle('open');
     $('toggle-filters').classList.toggle('active', open);
   };
+  $('clear-memory').onclick = async () => {
+    if (appMode === 'local') {
+      const res = await fetch('/api/memory', { method: 'DELETE' });
+      if (res.ok) renderMemoryBar(await res.json());
+    } else if (worker) {
+      worker.postMessage({ cmd: 'clear_memory' });
+    }
+  };
   $('reset-chat').onclick = () => {
     sessionId = null;
+    browserState = null;
+    browserChatContents = [];
     $('turns').innerHTML = '';
     $('turns').style.display = 'none';
     $('empty-state').style.display = 'flex';
@@ -1419,6 +1691,7 @@ async function boot() {
       appMode = 'local';
       localCities = info.cities || {};
       $('mode-pill').className = 'mode-badge local';
+      if (info.memory) renderMemoryBar(info.memory);
       const cityList = Object.values(localCities);
       if (cityList.length > 0) {
         $('zone-bar').classList.add('visible');

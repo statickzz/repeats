@@ -1,4 +1,4 @@
-"""MCP server (stdio) with purpose-built tools over the running graph.
+"""MCP server (stdio) with purpose-built tools over the running graph and runner memory.
 
 Relate's own `relate serve --mcp` hands an agent raw Cypher: in our tests it returned
 100,000 rows uncapped and had no time bound. These tools wrap vetted statements instead,
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 
+from .memory import DEFAULT_MEMORY_STORE, RunnerMemory
 from .planner import Planner, compute_block_length, to_gpx
 
 WHERE = {"type": "string", "description": "A place or street name (typos tolerated), or 'lat,lon'."}
@@ -18,8 +19,7 @@ SURFACE = {"type": "string", "enum": ["any", "paved", "soft"], "default": "any"}
 TOOLS = [
     {
         "name": "find_place",
-        "description": "Resolve a place or street name to named places in the graph, each with the parks next to it. "
-                       "Use it when the user names a spot loosely.",
+        "description": "Resolve a place or street name to named places in the graph, each with nearby parks and sports grounds.",
         "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
     },
     {
@@ -31,10 +31,8 @@ TOOLS = [
             "properties": {
                 "where": WHERE,
                 "length_m": {"type": "integer", "minimum": 200, "maximum": 3000, "default": 900},
-                "duration_s": {"type": "integer", "minimum": 30, "maximum": 1200,
-                               "description": "Optional effort block duration in seconds (paired with pace_sec_per_km)."},
-                "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600,
-                                    "description": "Optional target pace in seconds per km (e.g. 255 for 4:15/km)."},
+                "duration_s": {"type": "integer", "minimum": 30, "maximum": 1200},
+                "pace_sec_per_km": {"type": "integer", "minimum": 150, "maximum": 600},
                 "lit_priority": {"type": "boolean", "default": False},
                 "surface": SURFACE,
             },
@@ -60,9 +58,21 @@ TOOLS = [
         },
     },
     {
+        "name": "find_tracks",
+        "description": "Find nearby athletics tracks (surface, lighting, length) around a place or 'lat,lon'.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": WHERE,
+                "radius_m": {"type": "integer", "minimum": 300, "maximum": 8000, "default": 2500},
+            },
+            "required": ["where"],
+        },
+    },
+    {
         "name": "plan_session",
-        "description": "Plan a whole session: resolves the place, picks the main part (intervals, hills or long), then adds "
-                       "the approach, the nearest drinking water and tram stop. Returns the chain of relationships used.",
+        "description": "Plan a whole session: resolves the place, picks the main part (intervals, hills or long), adds "
+                       "approach, water, toilets, tram stop, classic GPS comparison, and graph evidence.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -89,9 +99,27 @@ TOOLS = [
                 "length_m": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 900},
                 "lit_priority": {"type": "boolean", "default": False},
                 "surface": SURFACE,
-                "output_path": {"type": "string", "description": "Optional local file path where to write the .gpx file."},
+                "output_path": {"type": "string"},
             },
             "required": ["where"],
+        },
+    },
+    {
+        "name": "get_runner_profile",
+        "description": "Read the runner's persistent preferences, avoided spots, and recent workouts from Relate graph memory.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "remember_preference",
+        "description": "Store a runner preference (e.g. surface='soft', lit_priority='true', target_pace='4:15/km') in persistent Relate graph memory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string"},
+                "value": {"type": "string"},
+                "note": {"type": "string", "default": ""},
+            },
+            "required": ["key", "value"],
         },
     },
 ]
@@ -112,7 +140,7 @@ def _resolve_length(args: dict, default: int = 900) -> int:
     return int(args.get("length_m", default))
 
 
-def run_tool(planner: Planner, name: str, args: dict):
+def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | None = None):
     if name == "find_place":
         return planner.find_place(args["query"])
     if name == "find_interval_stretch":
@@ -141,6 +169,12 @@ def run_tool(planner: Planner, name: str, args: dict):
         return {
             "resolved": loc["evidence"],
             "route": planner.long_route(loc["lat"], loc["lon"], one_way_m=1000 * float(args.get("one_way_km", 5))),
+        }
+    if name == "find_tracks":
+        loc = planner.locate(args["where"])
+        return {
+            "resolved": loc["evidence"],
+            "tracks": planner.tracks(loc["lat"], loc["lon"], radius=int(args.get("radius_m", 2500))),
         }
     if name == "plan_session":
         length = _resolve_length(args, 900)
@@ -179,46 +213,57 @@ def run_tool(planner: Planner, name: str, args: dict):
         else:
             out["gpx"] = gpx
         return out
+    if name == "get_runner_profile":
+        return memory.get_profile() if memory else {"preferences": {}, "avoided": [], "recent_workouts": []}
+    if name == "remember_preference":
+        if not memory:
+            raise RuntimeError("runner memory store is not attached")
+        return memory.set_preference(args["key"], args["value"], note=str(args.get("note", "")))
     raise KeyError(name)
 
 
 def main(argv=None):
     argv = argv or sys.argv[1:]
     planner = Planner(argv[0])
-    for raw in sys.stdin:
-        raw = raw.strip()
-        if not raw:
-            continue
-        msg = json.loads(raw)
-        mid, method = msg.get("id"), msg.get("method")
-        if mid is None:
-            continue
-        if method == "initialize":
-            result = {
-                "protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-06-18"),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "repeats", "version": "0.2.0"},
-            }
-        elif method == "ping":
-            result = {}
-        elif method == "tools/list":
-            result = {"tools": TOOLS}
-        elif method == "tools/call":
-            params = msg.get("params", {})
-            try:
-                out = slim(run_tool(planner, params.get("name"), params.get("arguments") or {}))
-                result = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
-            except Exception as e:
-                result = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}]}
-        else:
-            sys.stdout.write(
-                json.dumps({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}}) + "\n"
-            )
+    memory_path = argv[1] if len(argv) > 1 else DEFAULT_MEMORY_STORE
+    memory = RunnerMemory(memory_path)
+    try:
+        for raw in sys.stdin:
+            raw = raw.strip()
+            if not raw:
+                continue
+            msg = json.loads(raw)
+            mid, method = msg.get("id"), msg.get("method")
+            if mid is None:
+                continue
+            if method == "initialize":
+                result = {
+                    "protocolVersion": msg.get("params", {}).get("protocolVersion", "2025-06-18"),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "repeats", "version": "0.3.0"},
+                }
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": TOOLS}
+            elif method == "tools/call":
+                params = msg.get("params", {})
+                try:
+                    out = slim(run_tool(planner, params.get("name"), params.get("arguments") or {}, memory=memory))
+                    result = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
+                except Exception as e:
+                    result = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}]}
+            else:
+                sys.stdout.write(
+                    json.dumps({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}}) + "\n"
+                )
+                sys.stdout.flush()
+                continue
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}, ensure_ascii=False) + "\n")
             sys.stdout.flush()
-            continue
-        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
-    planner.close()
+    finally:
+        planner.close()
+        memory.close()
 
 
 if __name__ == "__main__":

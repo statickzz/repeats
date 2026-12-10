@@ -10,3 +10,4 @@ node_modules/
 AGENTS.md
 .env
 *.env
+data/runner_memory.rl

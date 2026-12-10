@@ -90,8 +90,9 @@ def test_gpx_export():
     assert gpx.count("<trkpt") == 2 and gpx.startswith("<?xml")
 
 
-def test_mcp_server_roundtrip():
-    proc = subprocess.Popen([sys.executable, "-m", "repeats.mcp_server", STORE],
+def test_mcp_server_roundtrip(tmp_path):
+    mem_store = str(tmp_path / "mcp_mem.rl")
+    proc = subprocess.Popen([sys.executable, "-m", "repeats.mcp_server", STORE, mem_store],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def rpc(i, method, params=None):
@@ -102,8 +103,10 @@ def test_mcp_server_roundtrip():
     try:
         assert rpc(1, "initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "repeats"
         tools = rpc(2, "tools/list")["result"]["tools"]
-        assert {t["name"] for t in tools} == {"find_place", "find_interval_stretch", "find_hills",
-                                              "plan_long_run", "plan_session", "export_gpx"}
+        assert {t["name"] for t in tools} == {
+            "find_place", "find_interval_stretch", "find_hills", "plan_long_run",
+            "find_tracks", "plan_session", "export_gpx", "get_runner_profile", "remember_preference",
+        }
         res = rpc(3, "tools/call", {"name": "plan_session", "arguments": {"where": "parc du mirail", "kind": "hills"}})
         text = res["result"]["content"][0]["text"]
         assert len(text) < 8000, "an answer must stay small enough for an agent's context"
@@ -112,19 +115,26 @@ def test_mcp_server_roundtrip():
         gpx_res = rpc(4, "tools/call", {"name": "export_gpx", "arguments": {"where": "quinconces", "kind": "intervals", "length_m": 900}})
         gpx_payload = json.loads(gpx_res["result"]["content"][0]["text"])
         assert gpx_payload["points"] >= 5 and gpx_payload["gpx"].startswith("<?xml")
-        bad = rpc(5, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
+        mem_set = rpc(5, "tools/call", {"name": "remember_preference", "arguments": {"key": "surface", "value": "soft"}})
+        assert json.loads(mem_set["result"]["content"][0]["text"])["stored"] is True
+        mem_get = rpc(6, "tools/call", {"name": "get_runner_profile", "arguments": {}})
+        assert json.loads(mem_get["result"]["content"][0]["text"])["preferences"]["surface"] == "soft"
+        tr_res = rpc(7, "tools/call", {"name": "find_tracks", "arguments": {"where": "quinconces", "radius_m": 3000}})
+        assert "tracks" in json.loads(tr_res["result"]["content"][0]["text"])
+        bad = rpc(8, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
         assert bad["result"]["isError"] and "LookupError" in bad["result"]["content"][0]["text"]
     finally:
         proc.stdin.close()
         proc.wait(timeout=10)
 
 
-def test_workout_parser_and_local_coach(monkeypatch):
+def test_workout_parser_and_local_coach(monkeypatch, tmp_path):
     import asyncio
     from repeats.agent import ask_coach, parse_workout_prompt
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    mem_store = str(tmp_path / "coach_mem.rl")
 
     p = parse_workout_prompt("4x4 min à 4:15/km ce soir vers les quais de Bordeaux, plat, éclairé et zéro feu rouge")
     assert p["kind"] == "intervals"
@@ -137,7 +147,7 @@ def test_workout_parser_and_local_coach(monkeypatch):
     p_long = parse_workout_prompt("Sortie longue de 10 km vers quinconces")
     assert p_long["kind"] == "long" and p_long["length_m"] == 5000
 
-    res = asyncio.run(ask_coach(STORE, "4x4 min à 4:15/km ce soir vers les quais de Bordeaux", api_key=""))
+    res = asyncio.run(ask_coach(STORE, "4x4 min à 4:15/km ce soir vers les quais de Bordeaux", api_key="", memory_store=mem_store))
     assert res["mode"] == "local-fallback"
     assert res["plan"]["main"] is not None
     assert len(res["plan"]["main"]["profile"]) >= 2
@@ -145,21 +155,24 @@ def test_workout_parser_and_local_coach(monkeypatch):
     assert len(res["plan"]["graph_hops"]) >= 2
 
 
-def test_web_api_endpoints():
+def test_web_api_endpoints(monkeypatch, tmp_path):
     from starlette.testclient import TestClient
     from repeats.server import create_app
 
-    client = TestClient(create_app(STORE))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    mem_store = str(tmp_path / "api_mem.rl")
+    client = TestClient(create_app(STORE, memory_store=mem_store))
     h = client.get("/api/health")
     assert h.status_code == 200 and h.json()["junctions"] > 90000
 
-    s = client.get("/api/session", params={"where": "parc du mirail", "kind": "hills"})
+    s = client.get("/api/session", params={"where": "parc du mirail", "kind": "hills", "city": "bordeaux"})
     assert s.status_code == 200
     body = s.json()
     assert body["main"]["gain"] >= 20
     assert body["approach"]["line"]
 
-    c = client.post("/api/coach", json={"prompt": "Sortie longue de 10 km vers quinconces"})
+    c = client.post("/api/coach", json={"prompt": "Sortie longue de 10 km vers quinconces", "city": "bordeaux"})
     assert c.status_code == 200
     body = c.json()
     assert body["plan"]["main"]["traffic_lights"] == 0
@@ -168,9 +181,9 @@ def test_web_api_endpoints():
 
     # Multi-turn follow-up keeps the same location while switching workout parameters.
     sid = body["session_id"]
-    c1 = client.post("/api/coach", json={"prompt": "4x4 min à 4:15/km ce soir vers les quais de Bordeaux", "session_id": sid})
+    c1 = client.post("/api/coach", json={"prompt": "4x4 min à 4:15/km ce soir vers les quais de Bordeaux", "city": "bordeaux", "session_id": sid})
     assert c1.status_code == 200 and c1.json()["parsed"]["length_m"] >= 930
-    c2 = client.post("/api/coach", json={"prompt": "Plutôt des blocs de 600 m", "session_id": sid})
+    c2 = client.post("/api/coach", json={"prompt": "Plutôt des blocs de 600 m", "city": "bordeaux", "session_id": sid})
     assert c2.status_code == 200
     p2 = c2.json()["parsed"]
     assert p2["where"] == "quai des chartrons" and p2["length_m"] == 600 and p2["lit_priority"] is True

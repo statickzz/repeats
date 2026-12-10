@@ -10,11 +10,11 @@ CITY_CATALOG = {
         "store": "data/paris.rl",
         "center": [48.8566, 2.3522],
         "bounds": [48.815, 2.245, 48.902, 2.418],
-        "default_where": "tuileries",
+        "default_where": "jardin du luxembourg",
         "presets": [
             "4x4 min at 4:15/km tonight near Champ de Mars, flat, lit, and zero traffic lights",
             "Hill repeats at Parc des Buttes-Chaumont",
-            "10 km long run from Jardin des Tuileries with zero traffic lights",
+            "10 km long run from Jardin du Luxembourg with zero traffic lights",
         ],
     },
     "bordeaux": {

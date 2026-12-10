@@ -1,0 +1,128 @@
+"""End-to-end tests for Paris graph quality, Relate runner memory, ADK tools, and browser slices."""
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from repeats.agent import _build_adk_tools
+from repeats.memory import RunnerMemory
+from repeats.store import get_store_worker
+
+ROOT = Path(__file__).resolve().parents[1]
+PARIS_STORE = str(ROOT / "data" / "paris.rl")
+pytestmark = pytest.mark.skipif(not os.path.exists(PARIS_STORE), reason="data/paris.rl is not built")
+
+
+def test_paris_iconic_places_resolve_accurately():
+    worker = get_store_worker(PARIS_STORE)
+    expected = {
+        "Jardin du Luxembourg": "Jardin du Luxembourg",
+        "Parc Monceau": "Parc Monceau",
+        "Place de la Concorde": "Place de la Concorde",
+        "Champ de Mars": "Champ-de-Mars",
+        "Parc des Buttes-Chaumont": "Parc des Buttes-Chaumont",
+    }
+
+    def _check(pl):
+        for query, target in expected.items():
+            loc = pl.locate(query)
+            assert loc["place"]["name"] == target, f"{query!r} resolved to {loc['place']['name']!r}"
+        boulogne = pl.locate("Bois de Boulogne")
+        assert "boulogne" in boulogne["place"]["name"].lower()
+
+    worker.run(_check)
+
+
+def test_paris_parc_monceau_curved_stretch_and_block_links():
+    worker = get_store_worker(PARIS_STORE)
+    plan = worker.run(lambda pl: pl.session("Parc Monceau", kind="intervals", length=900, geometry=True))
+    assert plan["main"] is not None
+    assert 900 <= plan["main"]["metres"] <= 1200
+    assert plan["main"]["carfree"] >= 0.8
+    assert plan.get("connectivity") and plan["connectivity"]["linked_blocks"] >= 1
+
+
+def test_paris_buttes_chaumont_hills_and_luxembourg_long_run():
+    worker = get_store_worker(PARIS_STORE)
+    hills = worker.run(lambda pl: pl.session("Parc des Buttes-Chaumont", kind="hills"))
+    assert hills["main"] is not None and hills["main"]["gain"] >= 25
+
+    long_plan = worker.run(lambda pl: pl.session("Jardin du Luxembourg", kind="long", length=5000))
+    assert long_plan["main"] is not None
+    assert long_plan["main"]["traffic_lights"] == 0
+    assert long_plan["main"]["round_trip_m"] >= 8000
+    assert long_plan["comparison"]["type"] == "classic_route"
+    assert long_plan["comparison"]["traffic_lights"] >= 10
+
+
+def test_paris_tracks_and_warm_store_speed():
+    worker = get_store_worker(PARIS_STORE)
+    t0 = time.perf_counter()
+    tracks = worker.run(lambda pl: pl.tracks(48.8566, 2.3522, radius=3000, n=5))
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert len(tracks) >= 1
+    assert elapsed_ms < 500, f"warm StoreWorker query took {elapsed_ms:.1f} ms"
+
+
+def test_runner_memory_persists_across_reopen(tmp_path):
+    mem_path = str(tmp_path / "runner.rl")
+    m1 = RunnerMemory(mem_path)
+    m1.set_preference("surface", "soft", "prefers park paths")
+    m1.set_preference("lit_priority", "true", "runs after work")
+    m1.avoid_spot("Tunnel Concorde", "heavy traffic")
+    m1.log_workout("Paris", "Parc des Buttes-Chaumont", "hills", 289, "6 x 289 m")
+    m1.close()
+
+    m2 = RunnerMemory(mem_path)
+    try:
+        prof = m2.get_profile()
+        assert prof["preferences"] == {"lit_priority": "true", "surface": "soft"}
+        assert prof["avoided"][0]["name"] == "Tunnel Concorde"
+        assert prof["recent_workouts"][0]["place"] == "Parc des Buttes-Chaumont"
+        m2.clear()
+        assert m2.get_profile()["preferences"] == {}
+    finally:
+        m2.close()
+
+
+def test_adk_toolset_wiring_and_no_env_mutation(tmp_path):
+    mem = RunnerMemory(str(tmp_path / "adk_mem.rl"))
+    captured = {"plan": None, "tracks": [], "tool_calls": []}
+    before_env = os.environ.get("GOOGLE_API_KEY")
+    try:
+        tools = {fn.__name__: fn for fn in _build_adk_tools(PARIS_STORE, "Paris", mem, captured)}
+        assert set(tools) == {
+            "get_runner_profile", "remember_preference", "avoid_place",
+            "find_place", "find_tracks", "plan_session", "save_workout",
+        }
+        assert tools["remember_preference"]("surface", "soft")["stored"] is True
+        assert tools["get_runner_profile"]()["preferences"]["surface"] == "soft"
+        assert tools["find_tracks"]("Champ de Mars", 2500)["tracks"]
+        summary = tools["plan_session"]("Champ de Mars", "intervals", 900, True, "any", 4)
+        assert summary["main"]["metres"] >= 900
+        assert captured["plan"] is not None
+        assert os.environ.get("GOOGLE_API_KEY") == before_env
+    finally:
+        mem.close()
+
+
+def test_browser_slices_contain_zone_places_and_tracks():
+    expected = {
+        "slice_paris.json": "buttes-chaumont",
+        "slice_centre.json": "quinconces",
+        "slice.json": "mirail",
+    }
+    for fname, token in expected.items():
+        data = json.loads((ROOT / "web" / fname).read_text(encoding="utf-8"))
+        names = [p["name"].lower() for p in data["places"]]
+        assert any(token in n for n in names), f"{token!r} missing from web/{fname}"
+        assert len(data.get("tracks", [])) >= 1, f"no tracks exported in web/{fname}"
+        assert len(data.get("toilets", [])) >= 1, f"no toilets exported in web/{fname}"
+
+
+def test_build_module_is_importable():
+    import repeats.build as b
+
+    assert callable(b.build_graph)

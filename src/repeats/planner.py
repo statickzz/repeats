@@ -1,6 +1,6 @@
 """Vetted queries over the running graph, as plain Python functions.
 
-Two rules keep every query fast in Relate on the 109k-node Bordeaux graph:
+Two rules keep every query fast in Relate on large city graphs (100k-250k nodes):
   - filter paths with relationship types (RUN, CROSS), never with a per-hop predicate;
   - bound every fan-out with LIMIT before a SHORTEST 1 path search.
 """
@@ -12,22 +12,28 @@ import unicodedata
 
 import relate
 
-GENERIC = {"parc", "park", "rue", "avenue", "av", "boulevard", "bd", "place", "quai", "chemin", "allee",
-           "cours", "du", "de", "des", "la", "le", "les", "d", "l", "a", "au", "aux", "the", "of", "near"}
+GENERIC = {
+    "parc", "park", "jardin", "jardins", "garden", "gardens", "bois", "woods", "forest",
+    "square", "esplanade", "promenade", "rue", "avenue", "av", "boulevard", "bd", "place",
+    "quai", "quais", "chemin", "allee", "cours", "pont", "port", "street", "road",
+    "du", "de", "des", "la", "le", "les", "d", "l", "a", "au", "aux", "the", "of", "near",
+}
+
+UNRUNNABLE_INFRA = {"tunnel", "parking", "acces", "echangeur", "bretelle", "peripherique", "autoroute", "peage"}
 
 PLACES = """
 MATCH (p:Place)
-SEARCH p IN (FULLTEXT INDEX place_name FOR $text LIMIT 6) SCORE AS score
-OPTIONAL MATCH (p)-[n:NEAR]->(g:Place) WHERE g.kind IN ['park', 'wood']
+SEARCH p IN (FULLTEXT INDEX place_name FOR $text LIMIT 20) SCORE AS score
+OPTIONAL MATCH (p)-[n:NEAR]->(g:Place) WHERE g.kind IN ['park', 'wood', 'sports']
 WITH p, score, g, n ORDER BY n.m
 RETURN p.id AS id, p.name AS name, p.kind AS kind, p.loc.latitude AS lat, p.loc.longitude AS lon,
        round(score, 2) AS score,
-       collect({id: g.id, name: g.name, m: n.m, lat: g.loc.latitude, lon: g.loc.longitude})[0..3] AS near
+       collect({id: g.id, name: g.name, kind: g.kind, m: n.m, lat: g.loc.latitude, lon: g.loc.longitude})[0..5] AS near
 ORDER BY score DESC"""
 
 STREETS = """
 MATCH (s:Street)
-SEARCH s IN (FULLTEXT INDEX street_name_ft FOR $text LIMIT 4) SCORE AS score
+SEARCH s IN (FULLTEXT INDEX street_name_ft FOR $text LIMIT 16) SCORE AS score
 MATCH (j:Junction)-[:ON_STREET]->(s)
 RETURN s.name AS name, round(score, 2) AS score, avg(j.loc.latitude) AS lat, avg(j.loc.longitude) AS lon,
        count(j) AS junctions
@@ -42,7 +48,7 @@ WITH c, b, collect(s)[0..6] AS starts
 UNWIND starts AS s
 CALL (s, b) {
   MATCH (e:Junction)
-  WHERE e.block = b.id AND point.distance(e.loc, s.loc) >= 0.6 * $L AND point.distance(e.loc, s.loc) <= 1.05 * $L
+  WHERE e.block = b.id AND point.distance(e.loc, s.loc) >= $min_crow * $L AND point.distance(e.loc, s.loc) <= 1.05 * $L
   RETURN e LIMIT 25
 }
 MATCH p = SHORTEST 1 (s)-[:RUN]-+(e)
@@ -88,13 +94,14 @@ LONG_ROUTE = """
 MATCH (s:Junction {id: $s})
 MATCH (e:Junction) WHERE e.block IS NOT NULL
   AND point.distance(e.loc, s.loc) >= $dmin AND point.distance(e.loc, s.loc) <= $dmax
-WITH s, e ORDER BY e.id % 97 LIMIT 12
+WITH s, e ORDER BY e.id % 199 LIMIT 24
 MATCH p = SHORTEST 1 (s)-[:RUN|CROSS]-+(e)
 WITH p, reduce(m = 0.0, r IN relationships(p) | m + r.len) AS metres
+WHERE metres >= $min_m AND metres <= $max_m
 RETURN round(metres) AS metres, size([n IN nodes(p) WHERE n.stop]) AS interruptions,
        size([n IN nodes(p) WHERE n.signal]) AS traffic_lights, [n IN nodes(p) | n.id] AS ids,
        [n IN nodes(p) | round(n.ele, 1)] AS eles, [r IN relationships(p) | round(r.len, 1)] AS seg_lens
-ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.2 LIMIT 3"""
+ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.15 LIMIT 3"""
 
 ENTRY = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
@@ -133,6 +140,25 @@ CALL (js) {
 }
 RETURN water, toilets, tram"""
 
+TRACKS_AROUND = """
+WITH point({latitude: $lat, longitude: $lon}) AS c
+MATCH (t:Track)
+WHERE point.distance(t.loc, c) < $radius
+  AND NOT t.access IN ['private', 'no']
+OPTIONAL MATCH (t)-[:AT]->(j:Junction)-[:IN_PLACE]->(p:Place)
+WITH t, round(point.distance(t.loc, c)) AS from_m, collect(DISTINCT p.name)[0] AS place
+RETURN t.id AS id, CASE WHEN t.name <> '' THEN t.name ELSE coalesce(place, 'Athletics track') END AS name,
+       t.len AS len_m, t.surface AS surface, t.lit AS lit, t.closed AS closed, t.access AS access,
+       from_m, round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6) AS lon
+ORDER BY (CASE WHEN t.closed AND t.len >= 350 AND t.len <= 450 THEN 0 ELSE 1 END), from_m
+LIMIT $limit"""
+
+BLOCK_CONNECTIVITY = """
+MATCH (b:Block {id: $zone})-[l:LINK]-(other:Block)
+RETURN count(other) AS linked_blocks,
+       sum(CASE WHEN NOT l.signal THEN 1 ELSE 0 END) AS signal_free_links,
+       round(sum(other.m)) AS linked_m"""
+
 ALONG = """
 UNWIND range(0, size($ids) - 2) AS i
 MATCH (a:Junction {id: $ids[i]})-[s:SEG]-(b:Junction {id: $ids[i + 1]})
@@ -166,12 +192,45 @@ RETURN DISTINCT s.id AS id, round(s.loc.latitude, 6) AS lat, round(s.loc.longitu
 LIMIT 20"""
 
 
+def _norm_tokens(text: str) -> list[str]:
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return [w for w in re.findall(r"[a-z0-9]+", plain) if w]
+
+
 def _fulltext(text: str) -> str:
     """Turn free text into a safe full-text query: drop operators and generic words, allow one typo."""
-    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
-    words = [w for w in re.findall(r"[a-z0-9]+", plain) if w]
+    words = _norm_tokens(text)
     kept = [w for w in words if w not in GENERIC] or words
     return " ".join(f"{w}~" if len(w) >= 5 else w for w in kept[:6])
+
+
+def _rank_match(raw_query: str, cand: dict) -> tuple:
+    """Deterministic lexical reranker on top of Relate full-text recall.
+
+    Exact token matches beat fuzzy edit-distance hits (e.g. "Luxembourg" beats "Luxemburg"),
+    and unrunnable infrastructure (tunnels, parking ramps) is pushed down.
+    """
+    q_all = _norm_tokens(raw_query)
+    q_core = [w for w in q_all if w not in GENERIC] or q_all
+    c_all = _norm_tokens(cand["name"])
+    c_set = set(c_all)
+
+    exact_phrase = int(" ".join(q_all) == " ".join(c_all))
+    all_core_exact = int(bool(q_core) and all(w in c_set for w in q_core))
+    core_overlap = sum(1 for w in q_core if w in c_set) / max(1, len(q_core))
+    full_overlap = sum(1 for w in q_all if w in c_set) / max(1, len(q_all))
+    infra_penalty = int(any(w in UNRUNNABLE_INFRA for w in c_set) and not any(w in UNRUNNABLE_INFRA for w in q_all))
+    is_place = int(cand["type"] == "place")
+
+    return (
+        -infra_penalty,
+        exact_phrase,
+        all_core_exact,
+        round(core_overlap, 3),
+        is_place,
+        round(full_overlap, 3),
+        float(cand["score"]),
+    )
 
 
 def _distinct(rows, n):
@@ -223,7 +282,7 @@ class Planner:
         return rows
 
     def find_place(self, text: str) -> list[dict]:
-        """Named places and streets matching free text, each with the parks next to it."""
+        """Named places and streets matching free text, reranked for lexical accuracy."""
         query = _fulltext(text)
         if not query:
             return []
@@ -233,8 +292,8 @@ class Planner:
             out.append({"type": "place", **r})
         for r in self._q(STREETS, {"text": query}, title=f'Full-text street search for "{query}"'):
             out.append({"type": "street", "id": None, "kind": "street", "near": [], **r})
-        # Scores of two different indexes are not comparable: named places come before streets.
-        return sorted(out, key=lambda r: (r["type"] != "place", -r["score"]))[:6]
+        out.sort(key=lambda cand: _rank_match(text, cand), reverse=True)
+        return out[:6]
 
     def locate(self, where) -> dict:
         """Accept 'lat,lon', a (lat, lon) pair or a place name; say how the name was resolved."""
@@ -259,10 +318,11 @@ class Planner:
         if top["kind"] in ("park", "wood"):
             loc["park"] = {"id": top["id"], "name": top["name"]}
         elif top["near"]:
-            g = top["near"][0]
+            parks = [g for g in top["near"] if g.get("kind") in ("park", "wood")]
+            g = parks[0] if parks else top["near"][0]
             loc["park"] = {"id": g["id"], "name": g["name"]}
             loc["evidence"].append(f"{top['name']} is {int(g['m'])} m from {g['name']} (NEAR)")
-            hops.append({"rel": f"NEAR ({int(g['m'])} m)", "node": g["name"], "label": "park"})
+            hops.append({"rel": f"NEAR ({int(g['m'])} m)", "node": g["name"], "label": g.get("kind", "park")})
         return loc
 
     def describe(self, ids: list[int], geometry: bool = False,
@@ -292,19 +352,30 @@ class Planner:
 
     def stretches(self, lat, lon, length=900, radius=1000, n=3, geometry=False,
                   lit_priority: bool = False, surface: str = "any") -> list[dict]:
-        """Uninterrupted stretches of about `length` metres, flattest and most car-free first."""
+        """Uninterrupted stretches of about `length` metres, flattest and most car-free first.
+
+        Prefers straight stretches (crow-flies >= 0.6 * L); falls back to sinuous park paths
+        (crow-flies >= 0.2 * L) when fewer than `n` straight stretches exist nearby.
+        """
         rows = self._q(
             STRETCH,
-            {"lat": lat, "lon": lon, "radius": radius, "L": length},
+            {"lat": lat, "lon": lon, "radius": radius, "L": length, "min_crow": 0.6},
             title=f"Uninterrupted {int(length)} m stretches via SHORTEST 1 [:RUN]",
         )
+        if len(rows) < n:
+            curved = self._q(
+                STRETCH,
+                {"lat": lat, "lon": lon, "radius": radius, "L": length, "min_crow": 0.2},
+                title=f"Curved park {int(length)} m stretches via SHORTEST 1 [:RUN]",
+            )
+            rows = rows + curved
 
         def score(r):
             s = (
                 100 * r["ele_range"] / r["metres"]
                 + 2.5 * (1 - r["carfree"])
                 + r["from_m"] / 1000
-                + 0.5 * (1 - r["straight"])
+                + 0.7 * (1 - r["straight"])
             )
             if lit_priority:
                 s += 3.5 * (1 - r["lit"])
@@ -354,11 +425,26 @@ class Planner:
         entry = self._q(ENTRY, {"lat": lat, "lon": lon}, title="Find largest nearby uninterrupted block")
         if not entry:
             return None
+        params = {
+            "s": entry[0]["id"],
+            "target": float(one_way_m),
+            "dmin": 0.52 * one_way_m,
+            "dmax": 0.85 * one_way_m,
+            "min_m": 0.78 * one_way_m,
+            "max_m": 1.28 * one_way_m,
+        }
         rows = self._q(
             LONG_ROUTE,
-            {"s": entry[0]["id"], "target": float(one_way_m), "dmin": 0.42 * one_way_m, "dmax": 0.62 * one_way_m},
+            params,
             title=f"Traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]",
         )
+        if not rows:
+            # Relax bounds for small/edge areas where no path reaches 78% of target distance.
+            rows = self._q(
+                LONG_ROUTE,
+                {**params, "dmin": 0.38 * one_way_m, "dmax": 0.85 * one_way_m, "min_m": 0.5 * one_way_m, "max_m": 1.5 * one_way_m},
+                title=f"Relaxed traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]",
+            )
         if not rows:
             return None
         r = rows[0]
@@ -370,6 +456,22 @@ class Planner:
             **self.describe(r["ids"], geometry, r.get("eles"), r.get("seg_lens")),
             "ids": r["ids"],
         }
+
+    def tracks(self, lat: float, lon: float, radius: int = 2500, n: int = 5) -> list[dict]:
+        """Nearby athletics tracks (excluding private access), preferring standard 400 m ovals."""
+        return self._q(
+            TRACKS_AROUND,
+            {"lat": lat, "lon": lon, "radius": radius, "limit": n},
+            title=f"Athletics tracks within {radius} m via (:Track)-[:AT]->(:Junction)",
+        )
+
+    def block_links(self, zone: int) -> dict | None:
+        rows = self._q(
+            BLOCK_CONNECTIVITY,
+            {"zone": zone},
+            title="Connected uninterrupted blocks via [:LINK]",
+        )
+        return rows[0] if rows else None
 
     def amenities(self, ids, radius=400) -> dict:
         rows = self._q(
@@ -470,6 +572,14 @@ class Planner:
                         f"{found[0]['zone_m'] / 1000:.1f} km car-free block (IN_BLOCK, RUN)"
                     )
                     hops.append({"rel": "IN_BLOCK + RUN", "node": f"{int(found[0]['metres'])} m flat", "label": "stretch"})
+                    links = self.block_links(found[0]["zone"])
+                    if links and links.get("linked_blocks"):
+                        plan["connectivity"] = links
+                        hops.append({
+                            "rel": f"LINK ({links['signal_free_links']} signal-free)",
+                            "node": f"{links['linked_blocks']} adjacent blocks",
+                            "label": "block",
+                        })
             if plan["options"]:
                 main = plan["options"][0]
                 plan["main"] = main
@@ -491,6 +601,8 @@ class Planner:
                 if a.get("water_m") is not None:
                     evidence.append(f"drinking water {int(a['water_m'])} m from the route")
                     hops.append({"rel": f"AT ({int(a['water_m'])} m)", "node": "Water", "label": "amenity"})
+                if a.get("toilets_m") is not None:
+                    evidence.append(f"public toilets {int(a['toilets_m'])} m from the route")
                 if a.get("tram"):
                     evidence.append(f"tram stop {a['tram']['name']} {int(a['tram']['m'])} m away")
                     hops.append({"rel": f"AT ({int(a['tram']['m'])} m)", "node": f"Tram {a['tram']['name']}", "label": "amenity"})

@@ -56,10 +56,24 @@ WHERE point.distance(w.loc, point({latitude: $lat, longitude: $lon})) < $r
 RETURN round(w.loc.latitude, 6) AS lat, round(w.loc.longitude, 6) AS lon""",
         c,
     )
+    toilets = q(
+        """MATCH (w:Toilet)
+WHERE point.distance(w.loc, point({latitude: $lat, longitude: $lon})) < $r
+RETURN round(w.loc.latitude, 6) AS lat, round(w.loc.longitude, 6) AS lon""",
+        c,
+    )
     trams = q(
         """MATCH (t:TramStop)
 WHERE point.distance(t.loc, point({latitude: $lat, longitude: $lon})) < $r
 RETURN t.name AS name, round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6) AS lon""",
+        c,
+    )
+    tracks = q(
+        """MATCH (t:Track)
+WHERE point.distance(t.loc, point({latitude: $lat, longitude: $lon})) < $r
+  AND NOT t.access IN ['private', 'no']
+RETURN t.id AS id, t.name AS name, t.len AS len_m, t.surface AS surface, t.lit AS lit,
+       t.closed AS closed, round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6) AS lon""",
         c,
     )
     data = {
@@ -70,7 +84,9 @@ RETURN t.name AS name, round(t.loc.latitude, 6) AS lat, round(t.loc.longitude, 6
         "cross": cross,
         "places": places,
         "water": water,
+        "toilets": toilets,
         "trams": trams,
+        "tracks": tracks,
         "in_place": [
             r for r in q("MATCH (j:Junction)-[:IN_PLACE]->(p:Place) RETURN j.id AS j, p.id AS p")
             if r["j"] in ids and r["p"] in pids

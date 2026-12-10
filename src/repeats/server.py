@@ -1,4 +1,4 @@
-"""Local web server (`repeats ui`) exposing loaded Relate city graphs and Gemini ADK Coach."""
+"""Local web server (`repeats ui`) exposing warm Relate city graphs, runner memory, and Gemini ADK Coach."""
 from __future__ import annotations
 
 import os
@@ -13,7 +13,9 @@ from starlette.staticfiles import StaticFiles
 
 from .agent import ask_coach
 from .cities import discover_cities, point_in_bounds
-from .planner import Planner, to_gpx
+from .memory import DEFAULT_MEMORY_STORE, get_runner_memory
+from .planner import to_gpx
+from .store import get_store_worker
 
 
 def _web_dir() -> Path:
@@ -30,18 +32,18 @@ def _parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(m.group(1)), float(m.group(2))) if m else None
 
 
-def create_app(store: str) -> Starlette:
+def create_app(store: str, memory_store: str = DEFAULT_MEMORY_STORE) -> Starlette:
     cities, default_city = discover_cities(store)
+    workers = {cid: get_store_worker(meta["store"]) for cid, meta in cities.items()}
+    memory = get_runner_memory(memory_store)
 
-    def _stats(store_path: str) -> dict:
-        pl = Planner(store_path)
-        try:
-            j = pl._q("MATCH (j:Junction) RETURN count(j) AS n")[0]["n"]
-            r = pl._q("MATCH ()-[r:RUN]->() RETURN count(r) AS n")[0]["n"]
-            p = pl._q("MATCH (p:Place) RETURN count(p) AS n")[0]["n"]
-            return {"junctions": j, "run": r, "places": p}
-        finally:
-            pl.close()
+    def _stats(cid: str) -> dict:
+        return workers[cid].run(lambda pl: {
+            "junctions": pl._q("MATCH (j:Junction) RETURN count(j) AS n")[0]["n"],
+            "run": pl._q("MATCH ()-[r:RUN]->() RETURN count(r) AS n")[0]["n"],
+            "places": pl._q("MATCH (p:Place) RETURN count(p) AS n")[0]["n"],
+            "tracks": pl._q("MATCH (t:Track) RETURN count(t) AS n")[0]["n"],
+        })
 
     city_info: dict[str, dict] = {}
     for cid, meta in cities.items():
@@ -53,7 +55,7 @@ def create_app(store: str) -> Starlette:
             "bounds": meta["bounds"],
             "default_where": meta["default_where"],
             "presets": meta["presets"],
-            **_stats(meta["store"]),
+            **_stats(cid),
         }
 
     def _resolve_city(cid: str | None) -> tuple[str, dict]:
@@ -67,6 +69,7 @@ def create_app(store: str) -> Starlette:
             "default_city": default_city,
             "cities": city_info,
             "has_gemini_key": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
+            "memory": memory.get_profile(),
             **cur,
         })
 
@@ -86,18 +89,15 @@ def create_app(store: str) -> Starlette:
         length = int(q.get("length", 5000 if kind == "long" else 900))
         lit_priority = q.get("lit", "false").lower() in ("1", "true", "yes")
         surface = q.get("surface", "any")
-        pl = Planner(meta["store"])
         try:
-            plan = pl.session(
+            plan = await workers[cid].arun(lambda pl: pl.session(
                 where, kind=kind, length=length, geometry=True,
                 lit_priority=lit_priority, surface=surface, include_trace=True,
-            )
+            ))
             plan["city"] = cid
             return JSONResponse(plan)
         except LookupError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
-        finally:
-            pl.close()
 
     async def api_coach(request: Request):
         body = await request.json()
@@ -111,9 +111,15 @@ def create_app(store: str) -> Starlette:
         result = await ask_coach(
             meta["store"], prompt, api_key=api_key, model=model,
             session_id=session_id, city_name=meta["name"], default_where=meta["default_where"],
+            memory_store=memory_store,
         )
         result["city"] = cid
         return JSONResponse(result)
+
+    async def api_memory(request: Request):
+        if request.method == "DELETE":
+            memory.clear()
+        return JSONResponse(memory.get_profile())
 
     async def api_gpx(request: Request):
         body = await request.json()
@@ -132,6 +138,7 @@ def create_app(store: str) -> Starlette:
         Route("/api/health", health, methods=["GET"]),
         Route("/api/session", api_session, methods=["GET"]),
         Route("/api/coach", api_coach, methods=["POST"]),
+        Route("/api/memory", api_memory, methods=["GET", "DELETE"]),
         Route("/api/gpx", api_gpx, methods=["POST"]),
         Mount("/", app=StaticFiles(directory=str(_web_dir()), html=True), name="web"),
     ]
