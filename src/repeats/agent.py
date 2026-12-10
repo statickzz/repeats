@@ -50,11 +50,13 @@ Rules:
 - Whenever the user states a lasting preference, call `remember_preference` using ONLY canonical keys: `lit_priority` ("true"/"false"), `surface` ("soft"/"paved"/"any"), `target_pace` (e.g. "4:15/km"), or `home_area`. For places to avoid, call `avoid_place`.
 - When the user asks for athletics tracks or a 400 m oval, call `find_tracks`. Note that `is_oval: true` means the track geometry is a closed loop/oval, NOT that the facility is closed to the public.
 - When planning a workout (intervals, hills, or long run):
-  - For intervals, compute block length if duration and pace are given (e.g. 4 min at 4:15/km = 941 m).
+  - If the user only names the city ("{city_name}") without a specific park or street, pass `where="{default_where}"` rather than the bare city name.
+  - For intervals, compute exact single-block distance as `round((duration_seconds / pace_seconds_per_km) * 1000)` (e.g. 4 min at 3:00/km = 1333 m; 4 min at 4:15/km = 941 m; a Norwegian 4x4 means 4 reps of 4 min).
   - For long runs (`kind="long"`), the route is OUT-AND-BACK, so ALWAYS pass `length_m = total_distance_m / 2` (for a "10 km long run", pass `length_m=5000`, NOT `10000`).
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
+- Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` tool call — NEVER copy distances or spot names from older `recent_workouts` in runner memory.
 - Keep your reply tight and practical (2 to 4 short sentences, no long bulleted spec sheets). An interactive workout card right below your message already displays all metrics, elevation profile, avoided traffic lights, amenities, and GPX exports — so name the chosen spot, give the headline takeaway and one useful running note (lighting, surface, approach, or transit), and invite a quick adjustment if needed."""
 
 _LOCAL_SESSIONS: OrderedDict[str, dict] = OrderedDict()
@@ -121,6 +123,21 @@ _NEGATED_PREF_RE = re.compile(
 )
 
 
+_BARE_CITY_ALIASES = {
+    "paris": {"paris", "paris centre", "paris center", "paris france"},
+    "bordeaux": {"bordeaux", "bordaux", "bordeau", "bordeaux centre", "bordeaux center", "bordeaux france"},
+}
+
+
+def _normalize_bare_city_where(where: str, city_name: str, default_where: str) -> str:
+    """Map bare city queries (e.g. 'Paris', 'Bordeaux', 'bordaux') to the city's central running hub."""
+    norm = re.sub(r"[^a-z0-9]+", " ", _ascii_lower(where)).strip()
+    city_key = _ascii_lower(city_name).strip()
+    if not norm or norm == city_key or norm in _BARE_CITY_ALIASES.get(city_key, ()):
+        return default_where
+    return where
+
+
 def _strip_negated_prefs(low: str) -> str:
     return re.sub(r"\s+", " ", _NEGATED_PREF_RE.sub(" ", low)).strip()
 
@@ -171,14 +188,22 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
 
     block_note = None
     has_distance_spec = False
-    dur_m = re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')", low)
-    pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|au\s*km|min/km)?", low)
-    if dur_m and pace_m and kind == "intervals":
+    dur_m = (
+        re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|'(?!\s*(?:/|par|au)\s*km))", low)
+        or re.search(r"\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b", low)
+    )
+    pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|par\s*km|au\s*km|min/km)?", low)
+    pace_whole_m = None if pace_m else re.search(r"\b(\d)\s*(?:'|min|mn)\s*(?:/\s*km|par\s*km|au\s*km)\b", low)
+    if dur_m and (pace_m or pace_whole_m) and kind == "intervals":
         duration_s = int(dur_m.group(1)) * 60
-        pace_s = int(pace_m.group(1)) * 60 + int(pace_m.group(2))
+        if pace_m:
+            p_min, p_sec = int(pace_m.group(1)), int(pace_m.group(2))
+        else:
+            p_min, p_sec = int(pace_whole_m.group(1)), 0
+        pace_s = p_min * 60 + p_sec
         if 150 <= pace_s <= 600 and 30 <= duration_s <= 1800:
             length_m = compute_block_length(duration_s, pace_s)
-            block_note = f"{dur_m.group(1)} min @ {pace_m.group(1)}:{pace_m.group(2)}/km -> {length_m} m"
+            block_note = f"{dur_m.group(1)} min @ {p_min}:{p_sec:02d}/km -> {length_m} m"
             has_distance_spec = True
     else:
         km_m = re.search(r"(\d+(?:[.,]\d+)?)\s*km\b", low)
@@ -224,7 +249,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
         for loc_m in re.finditer(
             r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
             r"([a-z0-9][a-z0-9 '\-]{2,32}?)"
-            r"(?=\s*(?:,|\.|;|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))",
+            r"(?=\s*(?:,|\.|;|\(|\)|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))",
             loc_low,
         ):
             cand = loc_m.group(1).strip()
@@ -237,7 +262,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
             ):
                 explicit_where = cand
                 break
-    where = explicit_where or base["where"]
+    where = _normalize_bare_city_where(explicit_where or base["where"], city_name, default_where)
     has_workout_intent = bool(explicit_kind or has_distance_spec or wants_tracks or explicit_where or reps_m)
 
     return {
@@ -464,7 +489,8 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
     }
 
 
-def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list:
+def _build_adk_tools(store: str, city_name: str, memory, captured: dict,
+                     default_where: str = "jardin du luxembourg") -> list:
     worker = get_store_worker(store)
 
     def get_runner_profile() -> dict:
@@ -491,23 +517,26 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
 
     def find_place(query: str) -> list[dict]:
         """Resolve a place or street name in the active city graph, including nearby parks and sports grounds."""
-        res = worker.run(lambda pl: pl.find_place(query))
-        captured["tool_calls"].append({"name": "find_place", "args": {"query": query}})
+        resolved_query = _normalize_bare_city_where(query, city_name, default_where)
+        res = worker.run(lambda pl: pl.find_place(resolved_query))
+        captured["tool_calls"].append({"name": "find_place", "args": {"query": resolved_query}})
         return res
 
     def find_tracks(where: str, radius_m: int = 2500) -> dict:
         """Find nearby athletics tracks (length, surface, lighting, is_oval) around a place or 'lat,lon'."""
+        resolved_where = _normalize_bare_city_where(where, city_name, default_where)
+
         def _op(pl):
-            loc = pl.locate(where)
+            loc = pl.locate(resolved_where)
             return {"resolved": loc["evidence"], "tracks": pl.tracks(loc["lat"], loc["lon"], radius=int(radius_m))}
 
         try:
             res = worker.run(_op)
         except LookupError as exc:
-            captured["tool_calls"].append({"name": "find_tracks", "args": {"where": where, "radius_m": int(radius_m)}})
+            captured["tool_calls"].append({"name": "find_tracks", "args": {"where": resolved_where, "radius_m": int(radius_m)}})
             return {"error": str(exc), "hint": "Call find_place first to resolve a valid place name in this city."}
         captured["tracks"] = res["tracks"]
-        captured["tool_calls"].append({"name": "find_tracks", "args": {"where": where, "radius_m": int(radius_m)}})
+        captured["tool_calls"].append({"name": "find_tracks", "args": {"where": resolved_where, "radius_m": int(radius_m)}})
         return res
 
     def plan_session(where: str, kind: str = "intervals", length_m: int = 900,
@@ -522,6 +551,7 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
             surface: Preferred surface: 'any', 'paved', or 'soft'. Omit to inherit saved runner memory.
             reps: Optional number of repetitions (e.g. 4 for 4x4 min, 6 for hill repeats; 0 for default).
         """
+        resolved_where = _normalize_bare_city_where(where, city_name, default_where)
         prof = memory.get_profile()
         prefs = prof.get("preferences") or {}
         avoided_names = [a["name"] for a in prof.get("avoided") or []]
@@ -529,18 +559,18 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict) -> list
         eff_surface = surface if surface in ("any", "paved", "soft") else (prefs.get("surface") if prefs.get("surface") in ("paved", "soft") else "any")
         try:
             full = worker.run(lambda pl: pl.session(
-                where, kind=kind, length=int(length_m), geometry=True,
+                resolved_where, kind=kind, length=int(length_m), geometry=True,
                 lit_priority=eff_lit, surface=eff_surface, include_trace=True,
                 reps=int(reps) if reps > 0 else None, avoided=avoided_names,
             ))
         except LookupError as exc:
-            captured["tool_calls"].append({"name": "plan_session", "args": {"where": where, "kind": kind, "length_m": int(length_m)}})
+            captured["tool_calls"].append({"name": "plan_session", "args": {"where": resolved_where, "kind": kind, "length_m": int(length_m)}})
             return {"error": str(exc), "hint": "Call find_place first to resolve a valid place or street name in this city."}
         captured["plan"] = full
         captured["tool_calls"].append({
             "name": "plan_session",
             "args": {
-                "where": where, "kind": kind, "length_m": int(length_m),
+                "where": resolved_where, "kind": kind, "length_m": int(length_m),
                 "lit_priority": eff_lit, "surface": eff_surface,
             },
         })
@@ -569,14 +599,14 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         _ADK_SESSION_SERVICE = InMemorySessionService()
 
     captured: dict = {"plan": None, "tracks": [], "tool_calls": []}
-    tools = _build_adk_tools(store, city_name, memory, captured)
+    tools = _build_adk_tools(store, city_name, memory, captured, default_where=default_where)
 
     # Pass api_key directly via Gemini.client_kwargs to stay concurrency-safe without mutating os.environ.
     chosen_llm = llm if llm is not None else Gemini(model=model, client_kwargs={"api_key": api_key})
     agent = LlmAgent(
         name="repeats_coach",
         model=chosen_llm,
-        instruction=COACH_INSTRUCTION_TEMPLATE.format(city_name=city_name),
+        instruction=COACH_INSTRUCTION_TEMPLATE.format(city_name=city_name, default_where=default_where),
         tools=tools,
     )
     app_name = "repeats"

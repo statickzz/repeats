@@ -570,6 +570,20 @@ function filterAvoidedRows(rows, avoidedNames, avoidedCoords) {
   return kept.length ? { rows: kept, unmet: false } : { rows, unmet: true };
 }
 
+const ZONE_DEFAULT_WHERE = {
+  paris: 'parc des buttes-chaumont',
+  centre: 'quinconces',
+  mirail: 'parc du mirail',
+};
+
+function normalizeBareCityWhere(where) {
+  const norm = String(where || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!norm || /^(paris|bordeaux|bordaux|bordeau)(?: (?:centre|center|france))?$/.test(norm)) {
+    return ZONE_DEFAULT_WHERE[currentZone] || 'parc des buttes-chaumont';
+  }
+  return where;
+}
+
 function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wants_tracks }) {
   const evidence = [], hops = [], trace = [];
   const prof = getRunnerProfile();
@@ -584,7 +598,8 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
       lat = ll[0];
       lon = ll[1];
     } else {
-      const found = findPlaces(where);
+      const normalizedWhere = normalizeBareCityWhere(where);
+      const found = findPlaces(normalizedWhere);
       trace.push({ title: `Full-text search for "${found.query}"`, cypher: PLACE, ms: found.ms });
       if (!found.rows.length) {
         return { error: `No place matches "${where}" in this browser zone. Try another zone or click inside the highlighted area.`, trace };
@@ -815,7 +830,7 @@ function handleToolCall(name, args = {}) {
     return { result: r, memory: getRunnerProfile() };
   }
   if (name === 'find_place') {
-    const f = findPlaces(args.query || '');
+    const f = findPlaces(normalizeBareCityWhere(args.query || ''));
     return { result: f.rows };
   }
   if (name === 'find_tracks') {
@@ -824,7 +839,7 @@ function handleToolCall(name, args = {}) {
     if (ll) {
       lat = ll[0]; lon = ll[1];
     } else if (args.where) {
-      const f = findPlaces(args.where);
+      const f = findPlaces(normalizeBareCityWhere(args.where));
       if (!f.rows.length) {
         return {
           result: {

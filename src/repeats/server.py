@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .agent import ask_coach, clear_local_sessions
+from .agent import _ascii_lower, _strip_avoid_clauses, ask_coach, clear_local_sessions
 from .cities import discover_cities, point_in_bounds
 from .memory import default_memory_store_for, get_runner_memory
 from .planner import to_gpx
@@ -32,6 +32,43 @@ def _web_dir() -> Path:
 def _parse_latlon(text: str) -> tuple[float, float] | None:
     m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
     return (float(m.group(1)), float(m.group(2))) if m else None
+
+
+_CITY_HINTS: dict[str, tuple[str, ...]] = {
+    "bordeaux": (
+        "bordeaux", "bordaux", "bordeau", "chartrons", "quinconces", "parc bordelais",
+        "jardin public", "parc du mirail", "mirail", "parc de la mairie", "lormont",
+        "cenon", "floirac", "bordeaux lac", "darwin", "bastide", "quais de bordeaux",
+        "bordeaux riverfront",
+    ),
+    "paris": (
+        "paris", "champ de mars", "buttes-chaumont", "buttes chaumont", "luxembourg",
+        "bois de vincennes", "vincennes", "bois de boulogne", "boulogne", "montmartre",
+        "tuileries", "parc monceau", "parc montsouris", "canal saint-martin", "trocadero",
+        "quais de seine", "quai de la tournelle", "champs-elysees", "champs elysees",
+        "la villette", "bercy",
+    ),
+}
+
+
+def _detect_city_from_prompt(prompt: str, cities: dict[str, dict], fallback_cid: str) -> str:
+    """Switch to another loaded city when the prompt explicitly names it (including common typos/landmarks)."""
+    if len(cities) <= 1:
+        return fallback_cid
+    loc_low = _strip_avoid_clauses(_ascii_lower(prompt))
+    # First check exact names/ids of any loaded city (including custom .rl stores).
+    for cid, meta in cities.items():
+        for token in (cid, _ascii_lower(meta["name"])):
+            if len(token) >= 4 and re.search(rf"\b{re.escape(token)}\b", loc_low):
+                return cid
+    # Next check known landmarks and frequent typos for loaded cities.
+    for cid, hints in _CITY_HINTS.items():
+        if cid not in cities:
+            continue
+        for hint in hints:
+            if re.search(rf"\b{re.escape(hint)}\b", loc_low):
+                return cid
+    return fallback_cid
 
 
 def create_app(store: str, memory_store: str | None = None) -> Starlette:
@@ -123,10 +160,14 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         prompt = str(body.get("prompt", "")).strip()
         if not prompt:
             return JSONResponse({"error": "Missing 'prompt'"}, status_code=400)
-        cid, meta = _resolve_city(body.get("city"))
+        requested_cid, _ = _resolve_city(body.get("city"))
+        cid = _detect_city_from_prompt(prompt, cities, requested_cid)
+        meta = cities[cid]
         api_key = body.get("api_key") or None
         model = body.get("model") or None
         session_id = body.get("session_id") or None
+        if cid != requested_cid:
+            session_id = None
         result = await ask_coach(
             meta["store"], prompt, api_key=api_key, model=model,
             session_id=session_id, city_name=meta["name"], default_where=meta["default_where"],

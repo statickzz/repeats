@@ -1274,15 +1274,15 @@ function clearChatView() {
   showError('');
 }
 
-function selectLocalCity(cid) {
+function selectLocalCity(cid, keepChat = false) {
   const meta = localCities[cid];
   if (!meta) return;
   const changed = activeCity && activeCity !== cid;
   activeCity = cid;
-  sessionId = null;
+  if (!keepChat) sessionId = null;
   clearClickSelection();
   clearMapResults();
-  if (changed) clearChatView();
+  if (changed && !keepChat) clearChatView();
   $('where').value = meta.default_where || '';
   renderPresets(meta.presets);
   drawCoverageMask({ type: 'box', bounds: meta.bounds });
@@ -1804,7 +1804,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Always call tools before answering. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. Always report the exact spot name and exact numbers returned by your latest plan_session tool call (never copy distances from older workouts in memory). Compute interval block length as round((duration_s / pace_s_per_km) * 1000) (e.g. 4 min at 3:00/km = 1333 m; Norwegian 4x4 = 4 reps of 4 min). For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference if the user states a lasting preference, call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
 
   const prevHistoryLen = browserChatContents.length;
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -1932,10 +1932,12 @@ function parseBrowserPrompt(text, prevState) {
   const prefLow = low.replace(negPrefRe, ' ').replace(/\s+/g, ' ').trim();
 
   let hasDistanceSpec = false;
-  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')/);
+  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|'(?!\s*(?:\/|par|au)\s*km))/) || low.match(/\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b/);
   const pace = low.match(/(\d)[:'m](\d{2})/);
-  if (dur && pace && kind === 'intervals') {
-    const d = Number(dur[1]) * 60, p = Number(pace[1]) * 60 + Number(pace[2]);
+  const paceWhole = pace ? null : low.match(/\b(\d)\s*(?:'|min|mn)\s*(?:\/\s*km|par\s*km|au\s*km)\b/);
+  if (dur && (pace || paceWhole) && kind === 'intervals') {
+    const d = Number(dur[1]) * 60;
+    const p = pace ? Number(pace[1]) * 60 + Number(pace[2]) : Number(paceWhole[1]) * 60;
     if (p >= 150 && p <= 600) { length = Math.max(200, Math.min(3000, Math.round(d * 1000 / p))); hasDistanceSpec = true; }
   } else {
     const kmM = low.match(/(\d+(?:[.,]\d+)?)\s*km\b/);
@@ -1963,7 +1965,7 @@ function parseBrowserPrompt(text, prevState) {
 
   let zone = base.zone;
   let explicitWhere = null;
-  const locRegex = /\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,32}?)(?=\s*(?:,|\.|;|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|avec|sans|plat|near|around|along|from|in|at|vers)\b|$))/g;
+  const locRegex = /\b(?:near|around|along|from|in|at|vers|au|aux|a)\s+(?:le |la |les |l'|the )?([a-z0-9][a-z0-9 '\-]{2,32}?)(?=\s*(?:,|\.|;|\(|\)|\b(?:with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|avec|sans|plat|near|around|along|from|in|at|vers)\b|$))/g;
   for (const locM of locLow.matchAll(locRegex)) {
     const cand = locM[1].trim();
     const firstWord = cand.split(/\s+/)[0] || '';
@@ -1984,9 +1986,9 @@ function parseBrowserPrompt(text, prevState) {
     if (!explicitWhere) {
       explicitWhere = /\blormont\b/.test(locLow) ? 'lormont' : (/\bcenon\b/.test(locLow) ? 'cenon' : 'parc du mirail');
     }
-  } else if (/\b(chartrons|quinconces|jardin public|bordeaux)\b/.test(locLow)) {
+  } else if (/\b(chartrons|quinconces|jardin public|bordeaux|bordaux|bordeau)\b/.test(locLow)) {
     zone = 'centre';
-    if (!explicitWhere || explicitWhere === 'bordeaux') {
+    if (!explicitWhere || /^(bordeaux|bordaux|bordeau)$/.test(explicitWhere)) {
       explicitWhere = /chartrons/.test(locLow) ? 'chartrons' : (/jardin public/.test(locLow) ? 'jardin public' : 'quinconces');
     }
   }
@@ -2030,6 +2032,7 @@ async function runCoach(promptText, reset = false) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Coach request failed');
       sessionId = data.session_id || sessionId;
+      if (data.city && data.city !== activeCity) selectLocalCity(data.city, true);
       if (data.memory) renderMemoryBar(data.memory);
       appendModelTurn({
         answer: data.answer,

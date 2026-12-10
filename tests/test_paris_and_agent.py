@@ -247,3 +247,60 @@ def test_build_module_is_importable():
     import repeats.build as b
 
     assert callable(b.build_graph)
+
+
+def test_parse_norwegian_4x4_whole_minute_pace_and_bare_city():
+    from repeats.agent import parse_workout_prompt
+
+    parsed = parse_workout_prompt(
+        "je veux faire un 4x4 norvégien a bordaux (je coure à 3' par km)",
+        default_where="quinconces",
+        city_name="Bordeaux",
+    )
+    assert parsed["kind"] == "intervals"
+    assert parsed["reps"] == 4
+    assert parsed["length_m"] == 1333
+    assert parsed["where"] == "quinconces"
+
+    paris_bare = parse_workout_prompt(
+        "4x4 min at 4:00/km in Paris",
+        default_where="jardin du luxembourg",
+        city_name="Paris",
+    )
+    assert paris_bare["length_m"] == 1000
+    assert paris_bare["where"] == "jardin du luxembourg"
+
+
+def test_adk_bare_city_where_normalizes_to_default_hub(tmp_path):
+    from repeats.agent import _build_adk_tools
+
+    mem = RunnerMemory(str(tmp_path / "bare_city.rl"))
+    try:
+        captured = {"plan": None, "tracks": [], "tool_calls": []}
+        tools = {fn.__name__: fn for fn in _build_adk_tools(PARIS_STORE, "Paris", mem, captured, default_where="jardin du luxembourg")}
+        res = tools["plan_session"](where="Paris", kind="intervals", length_m=1000)
+        assert res.get("spot") and "fruitier" not in res["spot"].lower()
+        assert captured["tool_calls"][-1]["args"]["where"] == "jardin du luxembourg"
+    finally:
+        mem.close()
+
+
+def test_server_coach_auto_switches_city_from_prompt(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+    from repeats.server import create_app
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    app = create_app(PARIS_STORE, memory_store=str(tmp_path / "switch_mem.rl"))
+    client = TestClient(app)
+    res = client.post("/api/coach", json={
+        "city": "paris",
+        "prompt": "je veux faire un 4x4 norvégien a bordaux (je coure à 3' par km)",
+    })
+    assert res.status_code == 200
+    body = res.json()
+    assert body["city"] == "bordeaux"
+    assert body["plan"] is not None
+    assert body["plan"]["main"]["metres"] >= 1300
+    assert body["plan"]["from"]["lat"] < 46.0
+    assert "artigues" not in (body["plan"].get("spot") or "").lower()
