@@ -123,17 +123,69 @@ _NEGATED_PREF_RE = re.compile(
 )
 
 
-_BARE_CITY_ALIASES = {
-    "paris": {"paris", "paris centre", "paris center", "paris france"},
-    "bordeaux": {"bordeaux", "bordaux", "bordeau", "bordeaux centre", "bordeaux center", "bordeaux france"},
-}
+def _damerau_levenshtein(a: str, b: str) -> int:
+    """Optimal string alignment distance supporting single-character transpositions (e.g. bordaeux -> bordeaux)."""
+    la, lb = len(a), len(b)
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
+
+
+def _fuzzy_matches_city(word: str, target: str) -> bool:
+    if word == target:
+        return True
+    if len(target) >= 6:
+        return len(word) >= 5 and word[:2] == target[:2] and _damerau_levenshtein(word, target) <= 2
+    if len(target) == 5:
+        # Guard against real words like 'parcs'/'parks'/'parts' while catching transpositions/doubled letters.
+        return word in (target, f"{target}s") or (
+            len(word) == len(target) and sorted(word) == sorted(target) and _damerau_levenshtein(word, target) == 1
+        )
+    return False
+
+
+_LOC_PHRASE_RE = re.compile(
+    r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
+    r"([a-z0-9][a-z0-9 '\-]{2,36}?)"
+    r"(?=\s*(?:,|\.|;|\(|\)|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|je|tu|mon|ma|mes|cour|cours|coure|allure|rythme|with|without|flat|lit|tonight|night|evening|morning|day|and|i|my|pace|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))"
+)
+
+
+def extract_location_candidates(prompt: str) -> list[str]:
+    """Extract candidate place/street phrases from a natural-language workout prompt."""
+    loc_low = _strip_avoid_clauses(_ascii_lower(prompt))
+    found: list[str] = []
+    for loc_m in _LOC_PHRASE_RE.finditer(loc_low):
+        cand = loc_m.group(1).strip()
+        first_word = cand.split()[0] if cand else ""
+        if (
+            cand
+            and cand not in _NON_PLACE_WORDS
+            and first_word not in _NON_PLACE_WORDS
+            and not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand)
+            and cand not in found
+        ):
+            found.append(cand)
+    return found
 
 
 def _normalize_bare_city_where(where: str, city_name: str, default_where: str) -> str:
-    """Map bare city queries (e.g. 'Paris', 'Bordeaux', 'bordaux') to the city's central running hub."""
+    """Map bare city queries (including typos like 'bordaeux' or 'bordaux') to the city's central running hub."""
     norm = re.sub(r"[^a-z0-9]+", " ", _ascii_lower(where)).strip()
     city_key = _ascii_lower(city_name).strip()
-    if not norm or norm == city_key or norm in _BARE_CITY_ALIASES.get(city_key, ()):
+    if not norm:
+        return default_where
+    words = [w for w in norm.split() if w not in ("centre", "center", "ville", "france")]
+    if len(words) == 1 and _fuzzy_matches_city(words[0], city_key):
         return default_where
     return where
 
@@ -191,6 +243,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
     dur_m = (
         re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|'(?!\s*(?:/|par|au)\s*km))", low)
         or re.search(r"\b\d{1,2}\s*[x×]\s*(\d{1,2})\s*(?:norvegien|norwegian)\b", low)
+        or re.search(r"\b\d{1,2}\s*[x×]\s*([1-9]|1[0-5])\b(?!\s*(?:m|km)\b)", low)
     )
     pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|par\s*km|au\s*km|min/km)?", low)
     pace_whole_m = None if pace_m else re.search(r"\b(\d)\s*(?:'|min|mn)\s*(?:/\s*km|par\s*km|au\s*km)\b", low)
@@ -246,22 +299,9 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
                 explicit_where = place
             break
     if not explicit_where:
-        for loc_m in re.finditer(
-            r"\b(?:vers|pres de|autour de|autour du|au|aux|a|near|around|along|from|in|at)\s+(?:le |la |les |l'|the )?"
-            r"([a-z0-9][a-z0-9 '\-]{2,32}?)"
-            r"(?=\s*(?:,|\.|;|\(|\)|\b(?:avec|sans|plat|eclaire|ce soir|pour|et|with|without|flat|lit|tonight|night|evening|morning|day|and|prefer|always|soft|paved|trails?|run|running|near|around|along|from|in|at|vers)\b|$))",
-            loc_low,
-        ):
-            cand = loc_m.group(1).strip()
-            first_word = cand.split()[0] if cand else ""
-            if (
-                cand
-                and cand not in _NON_PLACE_WORDS
-                and first_word not in _NON_PLACE_WORDS
-                and not re.fullmatch(r"\d+(?::\d{2})?(?:\s*km|\s*m)?", cand)
-            ):
-                explicit_where = cand
-                break
+        cands = extract_location_candidates(prompt)
+        if cands:
+            explicit_where = cands[0]
     where = _normalize_bare_city_where(explicit_where or base["where"], city_name, default_where)
     has_workout_intent = bool(explicit_kind or has_distance_spec or wants_tracks or explicit_where or reps_m)
 

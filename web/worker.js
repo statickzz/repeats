@@ -576,9 +576,31 @@ const ZONE_DEFAULT_WHERE = {
   mirail: 'parc du mirail',
 };
 
+function damerauDist(a, b) {
+  const la = a.length, lb = b.length;
+  const d = Array.from({ length: la + 1 }, () => new Array(lb + 1).fill(0));
+  for (let i = 0; i <= la; i++) d[i][0] = i;
+  for (let j = 0; j <= lb; j++) d[0][j] = j;
+  for (let i = 1; i <= la; i++) {
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[la][lb];
+}
+
+function isFuzzyBordeaux(w) {
+  return w.length >= 5 && w.startsWith('bo') && damerauDist(w, 'bordeaux') <= 2;
+}
+
 function normalizeBareCityWhere(where) {
   const norm = String(where || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (!norm || /^(paris|bordeaux|bordaux|bordeau)(?: (?:centre|center|france))?$/.test(norm)) {
+  const words = norm.split(/\s+/).filter((w) => w && !['centre', 'center', 'ville', 'france'].includes(w));
+  if (!words.length || (words.length === 1 && (words[0] === 'paris' || words[0] === 'parsi' || isFuzzyBordeaux(words[0])))) {
     return ZONE_DEFAULT_WHERE[currentZone] || 'parc des buttes-chaumont';
   }
   return where;

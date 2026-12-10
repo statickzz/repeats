@@ -295,7 +295,7 @@ def test_server_coach_auto_switches_city_from_prompt(tmp_path, monkeypatch):
     client = TestClient(app)
     res = client.post("/api/coach", json={
         "city": "paris",
-        "prompt": "je veux faire un 4x4 norvégien a bordaux (je coure à 3' par km)",
+        "prompt": "jveux faire un 4x4 à bordaeux je coure a 3' par km",
     })
     assert res.status_code == 200
     body = res.json()
@@ -304,3 +304,26 @@ def test_server_coach_auto_switches_city_from_prompt(tmp_path, monkeypatch):
     assert body["plan"]["main"]["metres"] >= 1300
     assert body["plan"]["from"]["lat"] < 46.0
     assert "artigues" not in (body["plan"].get("spot") or "").lower()
+
+    # Relate native full-text multi-store routing must switch cities on landmarks with zero hardcoded lists.
+    res_landmark_bdx = client.post("/api/coach", json={
+        "city": "paris",
+        "prompt": "4x4 min intervals along Quai des Chartrons",
+    })
+    assert res_landmark_bdx.status_code == 200
+    assert res_landmark_bdx.json()["city"] == "bordeaux"
+
+    res_landmark_paris = client.post("/api/coach", json={
+        "city": "bordeaux",
+        "prompt": "Hill repeats at Parc des Buttes-Chaumont",
+    })
+    assert res_landmark_paris.status_code == 200
+    assert res_landmark_paris.json()["city"] == "paris"
+
+    # Common French/English words like 'parcs' / 'bois' must NOT falsely switch cities.
+    res_stay = client.post("/api/coach", json={
+        "city": "bordeaux",
+        "prompt": "4x4 min in soft parks near Jardin Public",
+    })
+    assert res_stay.status_code == 200
+    assert res_stay.json()["city"] == "bordeaux"

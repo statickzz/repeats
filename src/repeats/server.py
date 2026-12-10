@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -13,7 +14,14 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .agent import _ascii_lower, _strip_avoid_clauses, ask_coach, clear_local_sessions
+from .agent import (
+    _ascii_lower,
+    _fuzzy_matches_city,
+    _strip_avoid_clauses,
+    ask_coach,
+    clear_local_sessions,
+    extract_location_candidates,
+)
 from .cities import discover_cities, point_in_bounds
 from .memory import default_memory_store_for, get_runner_memory
 from .planner import to_gpx
@@ -34,41 +42,53 @@ def _parse_latlon(text: str) -> tuple[float, float] | None:
     return (float(m.group(1)), float(m.group(2))) if m else None
 
 
-_CITY_HINTS: dict[str, tuple[str, ...]] = {
-    "bordeaux": (
-        "bordeaux", "bordaux", "bordeau", "chartrons", "quinconces", "parc bordelais",
-        "jardin public", "parc du mirail", "mirail", "parc de la mairie", "lormont",
-        "cenon", "floirac", "bordeaux lac", "darwin", "bastide", "quais de bordeaux",
-        "bordeaux riverfront",
-    ),
-    "paris": (
-        "paris", "champ de mars", "buttes-chaumont", "buttes chaumont", "luxembourg",
-        "bois de vincennes", "vincennes", "bois de boulogne", "boulogne", "montmartre",
-        "tuileries", "parc monceau", "parc montsouris", "canal saint-martin", "trocadero",
-        "quais de seine", "quai de la tournelle", "champs-elysees", "champs elysees",
-        "la villette", "bercy",
-    ),
-}
+def _norm_place(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _ascii_lower(text)).strip()
 
 
-def _detect_city_from_prompt(prompt: str, cities: dict[str, dict], fallback_cid: str) -> str:
-    """Switch to another loaded city when the prompt explicitly names it (including common typos/landmarks)."""
+async def _detect_city_from_prompt(prompt: str, cities: dict[str, dict], workers: dict, fallback_cid: str) -> str:
+    """Route a prompt to the matching loaded city using Damerau-Levenshtein city matching and Relate full-text scoring."""
     if len(cities) <= 1:
         return fallback_cid
     loc_low = _strip_avoid_clauses(_ascii_lower(prompt))
-    # First check exact names/ids of any loaded city (including custom .rl stores).
+    words = re.findall(r"[a-z]{4,}", loc_low)
+
+    # 1. Typo-tolerant match against dynamically discovered city names/ids (zero hardcoded city lists).
     for cid, meta in cities.items():
-        for token in (cid, _ascii_lower(meta["name"])):
-            if len(token) >= 4 and re.search(rf"\b{re.escape(token)}\b", loc_low):
+        targets = {cid, _ascii_lower(meta["name"])}
+        for target in targets:
+            if any(_fuzzy_matches_city(w, target) for w in words):
                 return cid
-    # Next check known landmarks and frequent typos for loaded cities.
-    for cid, hints in _CITY_HINTS.items():
-        if cid not in cities:
+
+    # 2. Query Relate's native FULLTEXT INDEX across loaded city stores and compare corpus-independent lexical similarity.
+    candidates = extract_location_candidates(prompt)
+    if not candidates:
+        return fallback_cid
+    best_cid = fallback_cid
+    best_margin = 0.0
+    for cand in candidates:
+        nc = _norm_place(cand)
+        if len(nc) < 4:
             continue
-        for hint in hints:
-            if re.search(rf"\b{re.escape(hint)}\b", loc_low):
-                return cid
-    return fallback_cid
+        scores: dict[str, float] = {}
+        for cid, worker in workers.items():
+            hits = await worker.arun(lambda pl, q=cand: pl.find_place(q)[:8])
+            top = 0.0
+            for h in hits:
+                sim = SequenceMatcher(None, nc, _norm_place(h["name"])).ratio()
+                if h.get("kind") in ("park", "wood", "neighbourhood", "suburb"):
+                    sim = min(1.0, sim + 0.04)
+                if sim > top:
+                    top = sim
+            scores[cid] = top
+        cur_score = scores.get(fallback_cid, 0.0)
+        top_cid = max(scores, key=lambda c: scores[c])
+        top_score = scores[top_cid]
+        margin = top_score - cur_score
+        if top_cid != fallback_cid and top_score >= 0.72 and margin >= 0.07 and margin > best_margin:
+            best_cid = top_cid
+            best_margin = margin
+    return best_cid
 
 
 def create_app(store: str, memory_store: str | None = None) -> Starlette:
@@ -161,7 +181,7 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         if not prompt:
             return JSONResponse({"error": "Missing 'prompt'"}, status_code=400)
         requested_cid, _ = _resolve_city(body.get("city"))
-        cid = _detect_city_from_prompt(prompt, cities, requested_cid)
+        cid = await _detect_city_from_prompt(prompt, cities, workers, requested_cid)
         meta = cities[cid]
         api_key = body.get("api_key") or None
         model = body.get("model") or None
