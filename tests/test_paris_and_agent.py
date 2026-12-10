@@ -49,12 +49,35 @@ def test_paris_buttes_chaumont_hills_and_luxembourg_long_run():
     hills = worker.run(lambda pl: pl.session("Parc des Buttes-Chaumont", kind="hills"))
     assert hills["main"] is not None and hills["main"]["gain"] >= 25
 
-    long_plan = worker.run(lambda pl: pl.session("Jardin du Luxembourg", kind="long", length=5000))
+    long_plan = worker.run(lambda pl: pl.session("Jardin du Luxembourg", kind="long", length=5000, geometry=True))
     assert long_plan["main"] is not None
     assert long_plan["main"]["traffic_lights"] == 0
     assert long_plan["main"]["round_trip_m"] >= 8000
+    assert long_plan["approach"]["metres"] == 0 and long_plan["approach"]["line"] == []
     assert long_plan["comparison"]["type"] == "classic_route"
     assert long_plan["comparison"]["traffic_lights"] >= 10
+
+
+def test_paris_bois_de_vincennes_all_workout_types():
+    worker = get_store_worker(PARIS_STORE)
+    for kind, length in (("intervals", 900), ("hills", 300), ("long", 5000)):
+        plan = worker.run(lambda pl: pl.session("Bois de Vincennes", kind=kind, length=length, geometry=True))
+        assert plan["main"] is not None, f"Bois de Vincennes {kind} returned no route"
+
+
+def test_custom_city_introspection_computes_real_bounds(tmp_path):
+    import shutil
+    from repeats.cities import discover_cities, point_in_bounds
+
+    custom = tmp_path / "custom_paris.rl"
+    shutil.copy2(PARIS_STORE, custom)
+    cities, cid = discover_cities(str(custom))
+    assert cid == "custom_paris"
+    meta = cities[cid]
+    assert 48.80 <= meta["center"][0] <= 48.92 and 2.20 <= meta["center"][1] <= 2.45
+    assert point_in_bounds(meta["bounds"], 48.8566, 2.3522) is True
+    assert point_in_bounds(meta["bounds"], 44.8440, -0.5738) is False
+    assert len(meta["presets"]) == 3
 
 
 def test_paris_tracks_and_warm_store_speed():
@@ -132,19 +155,26 @@ def test_browser_slices_contain_zone_places_and_tracks():
 
 
 def test_runner_memory_normalizes_legacy_keys_on_read(tmp_path):
+    import time
     import relate
 
     mem_path = str(tmp_path / "legacy.rl")
+    now = int(time.time())
     conn = relate.connect(mem_path)
     try:
-        conn.execute("CREATE (:Runner {id: 'default'})-[:PREFERS]->(:Preference {key: 'night_lit_priority', value: 'true', note: '', updated_at: 100})")
+        conn.execute(
+            "CREATE (:Runner {id: 'default'})-[:PREFERS]->(:Preference {key: 'night_lit_priority', value: 'true', note: '', updated_at: $ts})",
+            {"ts": now},
+        )
     finally:
         conn.close()
 
     m = RunnerMemory(mem_path)
     try:
-        prof = m.get_profile()
-        assert prof["preferences"] == {"lit_priority": "true"}
+        assert m.get_profile()["preferences"] == {"lit_priority": "true"}
+        # Updating canonical key in the same second must cleanly override and remove legacy alias.
+        m.set_preference("lit_priority", "false", "switched to mornings")
+        assert m.get_profile()["preferences"] == {"lit_priority": "false"}
     finally:
         m.close()
 

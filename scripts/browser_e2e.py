@@ -48,13 +48,19 @@ def main() -> None:
             page.on(
                 "response",
                 lambda r: bad_http.append((r.status, r.url))
-                if r.status >= 400 and "/api/health" not in r.url and "tile.openstreetmap.org" not in r.url
+                if r.status >= 400
+                and "/api/health" not in r.url
+                and "tile.openstreetmap.org" not in r.url
+                and "generativelanguage.googleapis.com" not in r.url
                 else None,
             )
             page.on(
                 "console",
                 lambda m: errors.append(f"console.{m.type}: {m.text}")
-                if m.type == "error" and "tile.openstreetmap.org" not in m.text and "status of 404" not in m.text
+                if m.type == "error"
+                and "tile.openstreetmap.org" not in m.text
+                and "status of 404" not in m.text
+                and "status of 500" not in m.text
                 else None,
             )
 
@@ -136,6 +142,72 @@ def main() -> None:
             }""")
             assert lr_ok, "Browser long run with lat,lon failed or lacked transparent slice-cap note"
             print("WASM lat,lon long run + slice-cap transparency OK")
+
+            # 8. Negation parsing in browser: 'paved, not soft trails' must save surface=paved
+            page.fill("#prompt", "Remember I prefer paved roads, not soft trails")
+            page.click("#ask-coach")
+            page.wait_for_function("() => document.querySelector('#memory-pills').textContent.includes('surface=paved')", timeout=15000)
+            print("Browser negation preference parsing OK")
+
+            # 9. Concurrent load_zone race resilience (overlapping loads must not raise ConstraintValidationFailed)
+            page.evaluate("""() => {
+              worker.postMessage({ cmd: 'load_zone', zone: 'paris', memory: browserMemory });
+              worker.postMessage({ cmd: 'load_zone', zone: 'mirail', memory: browserMemory });
+              worker.postMessage({ cmd: 'load_zone', zone: 'paris', memory: browserMemory });
+            }""")
+            page.wait_for_selector(".zone-btn[data-zone='paris'].active", timeout=35000)
+            page.wait_for_timeout(1500)
+            assert page.locator("#error-banner").inner_text().strip() == "", f"Concurrent zone load errored: {page.locator('#error-banner').inner_text()}"
+            print("Concurrent WASM zone load serialization OK")
+
+            # 10. Mocked in-browser Gemini REST function-calling loop + thought filtering + error rollback
+            gemini_step = {"n": 0}
+
+            def handle_gemini(route):
+                gemini_step["n"] += 1
+                if gemini_step["n"] == 1:
+                    body = {
+                        "candidates": [{
+                            "content": {
+                                "role": "model",
+                                "parts": [{"functionCall": {"id": "fc-1", "name": "plan_session", "args": {"where": "Buttes-Chaumont", "kind": "hills", "reps": 6}}}],
+                            }
+                        }]
+                    }
+                    route.fulfill(status=200, content_type="application/json", body=__import__("json").dumps(body))
+                elif gemini_step["n"] == 2:
+                    body = {
+                        "candidates": [{
+                            "content": {
+                                "role": "model",
+                                "parts": [
+                                    {"thought": True, "text": "HIDDEN_THOUGHT_TOKEN"},
+                                    {"text": "Mocked browser Gemini chose Buttes-Chaumont hill repeats."},
+                                ],
+                            }
+                        }]
+                    }
+                    route.fulfill(status=200, content_type="application/json", body=__import__("json").dumps(body))
+                else:
+                    route.fulfill(status=500, content_type="application/json", body='{"error": {"message": "Simulated outage"}}')
+
+            page.route("https://generativelanguage.googleapis.com/**", handle_gemini)
+            page.click("#toggle-key")
+            page.fill("#gemini-key", "fake-browser-key")
+            page.click("#toggle-key")
+            page.fill("#prompt", "Hill repeats at Buttes-Chaumont")
+            page.click("#ask-coach")
+            page.wait_for_function("() => document.body.innerText.includes('Mocked browser Gemini chose Buttes-Chaumont')", timeout=25000)
+            turn_txt = page.locator("#turns li.turn-model").last.inner_text()
+            assert "HIDDEN_THOUGHT_TOKEN" not in turn_txt, "Thought token leaked in browser Gemini UI"
+            hist_len_ok = page.evaluate("browserChatContents.length")
+
+            # Next turn hits HTTP 500 -> history rolls back cleanly and fallback answers
+            page.fill("#prompt", "4x4 min intervals near Buttes-Chaumont")
+            page.click("#ask-coach")
+            page.wait_for_function("() => document.body.innerText.includes('Simulated outage')", timeout=25000)
+            assert page.evaluate("browserChatContents.length") == hist_len_ok, "browserChatContents was not rolled back on Gemini error"
+            print("Mocked browser Gemini tool loop + thought filter + error rollback OK")
 
             assert not bad_http, f"Unexpected HTTP >= 400 responses: {bad_http}"
             assert not errors, f"Browser console/page errors: {errors}"

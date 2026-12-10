@@ -131,9 +131,17 @@ class RunnerMemory:
             for row in prefs:
                 ck = canonical_preference_key(row["key"])
                 prev = pref_by_key.get(ck)
-                if prev is None or (row.get("updated_at") or 0) >= (prev.get("updated_at") or 0):
-                    pref_by_key[ck] = {**row, "key": ck}
-            normalized_prefs = [pref_by_key[k] for k in sorted(pref_by_key)]
+                if prev is None:
+                    pref_by_key[ck] = {**row, "key": ck, "_raw_key": row["key"]}
+                else:
+                    row_ts = row.get("updated_at") or 0
+                    prev_ts = prev.get("updated_at") or 0
+                    if row_ts > prev_ts or (row_ts == prev_ts and row["key"] == ck):
+                        pref_by_key[ck] = {**row, "key": ck, "_raw_key": row["key"]}
+            normalized_prefs = [
+                {k: v for k, v in pref_by_key[key].items() if k != "_raw_key"}
+                for key in sorted(pref_by_key)
+            ]
             return {
                 "runner_id": runner_id,
                 "preferences": {p["key"]: p["value"] for p in normalized_prefs},
@@ -148,9 +156,16 @@ class RunnerMemory:
         clean_key = canonical_preference_key(key)
         clean_val = str(value).strip()
         ts = int(time.time())
+        legacy_aliases = [alias for alias, target in PREFERENCE_ALIASES.items() if target == clean_key]
 
         def _op(conn):
             conn.execute("MERGE (:Runner {id: $rid})", {"rid": runner_id})
+            if legacy_aliases:
+                conn.execute(
+                    "MATCH (:Runner {id: $rid})-[:PREFERS]->(p:Preference) "
+                    "WHERE p.key IN $aliases DETACH DELETE p",
+                    {"rid": runner_id, "aliases": legacy_aliases},
+                )
             conn.execute(
                 "MATCH (r:Runner {id: $rid}) "
                 "MERGE (r)-[:PREFERS]->(p:Preference {key: $key}) "

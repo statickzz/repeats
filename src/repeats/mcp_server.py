@@ -326,7 +326,20 @@ def main(argv=None):
             raw = raw.strip()
             if not raw:
                 continue
-            msg = json.loads(raw)
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                sys.stdout.write(
+                    json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}}) + "\n"
+                )
+                sys.stdout.flush()
+                continue
+            if not isinstance(msg, dict):
+                sys.stdout.write(
+                    json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}) + "\n"
+                )
+                sys.stdout.flush()
+                continue
             mid, method = msg.get("id"), msg.get("method")
             if mid is None:
                 continue

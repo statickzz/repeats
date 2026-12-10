@@ -65,6 +65,13 @@ def test_long_route_meets_no_traffic_light(planner):
     assert 3000 <= route["metres"] <= 8000
 
 
+def test_parc_bordelais_intervals_and_long_run(planner):
+    iv = planner.session("Parc Bordelais", kind="intervals", length=900, geometry=True)
+    assert iv["main"] is not None and 900 <= iv["main"]["metres"] <= 1170
+    lr = planner.session("Parc Bordelais", kind="long", length=5000, geometry=True)
+    assert lr["main"] is not None and lr["main"]["traffic_lights"] == 0
+
+
 def test_session_explains_itself(planner):
     plan = planner.session("parc du mirail", kind="hills")
     assert plan["main"]["gain"] >= 20
@@ -180,6 +187,11 @@ def test_mcp_server_roundtrip(tmp_path):
         # Path traversal in export_gpx output_path must be rejected cleanly.
         trav = rpc(12, "tools/call", {"name": "export_gpx", "arguments": {"where": "quinconces", "output_path": "../escape.gpx"}})
         assert trav["result"]["isError"] and "ValueError" in trav["result"]["content"][0]["text"]
+        # Malformed JSON must return JSON-RPC -32700 without terminating the server.
+        proc.stdin.write("{not valid json\n")
+        proc.stdin.flush()
+        parse_err = json.loads(proc.stdout.readline())
+        assert parse_err["error"]["code"] == -32700
         bad = rpc(13, "tools/call", {"name": "find_hills", "arguments": {"where": "zzzzqqqq"}})
         assert bad["result"]["isError"] and "LookupError" in bad["result"]["content"][0]["text"]
     finally:
@@ -254,6 +266,16 @@ def test_workout_parser_and_local_coach(monkeypatch, tmp_path):
     assert avoid_res["plan"] is None
     assert any("jardin public" in a["name"].lower() for a in avoid_res["memory"]["avoided"])
 
+    # Negations, apostrophe minutes, city-aware 'quais', and transparent unknown-place fallback.
+    p_neg = parse_workout_prompt("Remember I prefer paved roads, not soft trails", default_where="quinconces")
+    assert p_neg["surface"] == "paved"
+    p_apos = parse_workout_prompt("4x4' at 4:15/km near Champ de Mars", city_name="Paris")
+    assert 935 <= p_apos["length_m"] <= 945 and p_apos["reps"] == 4
+    assert parse_workout_prompt("intervals along the quais", city_name="Paris")["where"] == "quai de la tournelle"
+    assert parse_workout_prompt("intervals along the quais", city_name="Bordeaux")["where"] == "quai des chartrons"
+    unk = asyncio.run(ask_coach(STORE, "intervals near Atlantisxyz", api_key="", default_where="quinconces", city_name="Bordeaux", memory_store=mem_store))
+    assert "could not find" in unk["answer"].lower() and unk["plan"]["main"] is not None
+
 
 def test_web_api_endpoints(monkeypatch, tmp_path):
     from starlette.testclient import TestClient
@@ -306,6 +328,7 @@ def test_web_api_endpoints(monkeypatch, tmp_path):
 
 def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
     from repeats.cli import main, resolve_cli_store
+    from repeats.slice import export as export_slice
 
     assert resolve_cli_store("ui", "data/bordeaux.rl") == "data/bordeaux.rl"
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -316,6 +339,21 @@ def test_cli_coach_uses_active_store_default(monkeypatch, tmp_path, capsys):
     assert payload["mode"] == "local-fallback"
     assert payload["plan"]["main"] is not None
     assert payload["parsed"]["where"] == "quinconces"
+
+    # Direct CLI subcommands + clean LookupError handling + slice export roundtrip.
+    main(["--store", STORE, "place", "quinconces"])
+    assert json.loads(capsys.readouterr().out)
+    main(["--store", STORE, "hills", "parc du mirail"])
+    assert json.loads(capsys.readouterr().out)["results"][0]["gain"] >= 20
+    with pytest.raises(SystemExit) as exc:
+        main(["--store", STORE, "session", "zzzzqqqq"])
+    assert exc.value.code == 1
+    assert "Error:" in capsys.readouterr().err
+
+    out_slice = tmp_path / "mini_slice.json"
+    export_slice(STORE, str(out_slice), 44.8440, -0.5738, 600)
+    sliced = json.loads(out_slice.read_text(encoding="utf-8"))
+    assert len(sliced["junctions"]) > 100 and len(sliced["run"]) > 100
 
 
 def test_elevation_region_detection():

@@ -37,7 +37,7 @@ UNWIND starts AS s
 CALL (s, block) {
   MATCH (e:Junction)
   WHERE e.block = block AND point.distance(e.loc, s.loc) >= $min_crow * $L AND point.distance(e.loc, s.loc) <= 1.05 * $L
-  RETURN e LIMIT 25
+  RETURN e ORDER BY abs(point.distance(e.loc, s.loc) - 0.85 * $L) LIMIT 40
 }
 MATCH p = SHORTEST 1 (s)-[:RUN]-+(e)
 WITH c, s, e, p, relationships(p) AS rs, nodes(p) AS ns
@@ -57,8 +57,17 @@ RETURN round(metres) AS metres,
        [r IN rs | round(r.len, 1)] AS seg_lens
 ORDER BY ele_range / metres, from_m LIMIT 60`;
 
+const NEAREST_JUNCTION = `WITH point({latitude: $lat, longitude: $lon}) AS c
+MATCH (a:Junction) WHERE point.distance(a.loc, c) < 800
+RETURN a.id AS id ORDER BY point.distance(a.loc, c) LIMIT 1`;
+
+const APPROACH_WASM = `MATCH p = SHORTEST 1 (a:Junction {id: $from_id})-[:RUN|CROSS]-+(e:Junction {id: $to})
+RETURN round(reduce(m = 0.0, r IN relationships(p) | m + r.len)) AS metres,
+       size([n IN nodes(p) WHERE n.stop]) AS interruptions,
+       [n IN nodes(p) | [n.loc.latitude, n.loc.longitude]] AS line`;
+
 const LONG_ENTRY = `WITH point({latitude: $lat, longitude: $lon}) AS c
-MATCH (j:Junction) WHERE point.distance(j.loc, c) < 600 AND j.block IS NOT NULL
+MATCH (j:Junction) WHERE point.distance(j.loc, c) < 800 AND j.block IS NOT NULL
 WITH j.block AS blk, j, point.distance(j.loc, c) AS d ORDER BY d
 WITH blk, count(j) AS sz, collect(j)[0] AS s
 ORDER BY sz DESC LIMIT $limit
@@ -133,6 +142,9 @@ const SLICES = {
 };
 
 let wasmReady = false;
+let initPromise = null;
+let memInitPromise = null;
+let latestBootToken = 0;
 let db = null;
 let memDb = null;
 let memoryBackend = 'memory';
@@ -225,16 +237,20 @@ function distinct(rows, n) {
   return kept;
 }
 
-function buildWorkoutSummary(kind, main, reps) {
+function buildWorkoutSummary(kind, main, approach, reps) {
+  const appM = approach ? Math.round(approach.metres || 0) : 0;
+  const appLine = (approach && approach.line) || [];
   const mainM = Math.round(main.metres);
   const line = main.line || [];
   if (kind === 'long') {
     return {
+      warmup_m: appM,
       outbound_m: mainM,
       return_m: mainM,
-      total_m: 2 * mainM,
+      cooldown_m: appM,
+      total_m: 2 * appM + 2 * mainM,
       label: `${(2 * mainM / 1000).toFixed(1)} km out-and-back, 0 traffic lights`,
-      full_line: line.length ? [...line, ...line.slice().reverse()] : [],
+      full_line: line.length ? [...appLine, ...line, ...line.slice().reverse(), ...appLine.slice().reverse()] : [],
     };
   }
   const nReps = reps && reps >= 1 && reps <= 20 ? reps : (kind === 'hills' ? 6 : 4);
@@ -246,12 +262,14 @@ function buildWorkoutSummary(kind, main, reps) {
       }
     }
     return {
+      warmup_m: appM,
       reps: nReps,
       effort_block_m: mainM,
+      cooldown_m: appM,
       total_gain_m: Math.round(nReps * Number(main.gain || 0) * 10) / 10,
-      total_m: nReps * 2 * mainM,
+      total_m: 2 * appM + nReps * 2 * mainM,
       label: `${nReps} x ${mainM} m hill repeats (+${Math.round(nReps * Number(main.gain || 0))} m gain)`,
-      full_line: body,
+      full_line: body.length ? [...appLine, ...body, ...appLine.slice().reverse()] : [],
     };
   }
   const body = [];
@@ -263,29 +281,36 @@ function buildWorkoutSummary(kind, main, reps) {
   }
   const returnJogM = nReps % 2 === 1 ? mainM : 0;
   return {
+    warmup_m: appM,
     reps: nReps,
     effort_block_m: mainM,
-    total_m: nReps * mainM + returnJogM,
+    cooldown_m: appM + returnJogM,
+    total_m: 2 * appM + nReps * mainM + returnJogM,
     label: `${nReps} x ${mainM} m flat intervals`,
-    full_line: body,
+    full_line: body.length ? [...appLine, ...body, ...appLine.slice().reverse()] : [],
   };
 }
 
 // Durable runner memory stored in a dedicated Relate OPFS graph (fallback: in-memory RelateDb).
 async function ensureMemoryDb(snapshot) {
   if (memDb) return;
-  try {
-    memDb = await RelateDb.open('opfs://repeats-memory');
-    memoryBackend = 'opfs';
-  } catch (_) {
-    memDb = new RelateDb();
-    memoryBackend = 'memory';
+  if (!memInitPromise) {
+    memInitPromise = (async () => {
+      try {
+        memDb = await RelateDb.open('opfs://repeats-memory');
+        memoryBackend = 'opfs';
+      } catch (_) {
+        memDb = new RelateDb();
+        memoryBackend = 'memory';
+      }
+      runMem("CREATE CONSTRAINT runner_id IF NOT EXISTS FOR (r:Runner) REQUIRE r.id IS UNIQUE");
+      runMem("MERGE (:Runner {id: 'default'})");
+      const existing = getRunnerProfile();
+      const isEmpty = !existing.preference_details.length && !existing.avoided.length && !existing.recent_workouts.length;
+      if (isEmpty && snapshot) hydrateMemory(snapshot);
+    })();
   }
-  runMem("CREATE CONSTRAINT runner_id IF NOT EXISTS FOR (r:Runner) REQUIRE r.id IS UNIQUE");
-  runMem("MERGE (:Runner {id: 'default'})");
-  const existing = getRunnerProfile();
-  const isEmpty = !existing.preference_details.length && !existing.avoided.length && !existing.recent_workouts.length;
-  if (isEmpty && snapshot) hydrateMemory(snapshot);
+  await memInitPromise;
 }
 
 function canonicalKey(key) {
@@ -324,11 +349,19 @@ function getRunnerProfile() {
   for (const p of prefs) {
     const ck = canonicalKey(p.key);
     const prev = byKey.get(ck);
-    if (!prev || (p.updated_at || 0) >= (prev.updated_at || 0)) {
-      byKey.set(ck, { ...p, key: ck });
+    if (!prev) {
+      byKey.set(ck, { ...p, key: ck, _rawKey: p.key });
+    } else {
+      const pTs = p.updated_at || 0;
+      const prevTs = prev.updated_at || 0;
+      if (pTs > prevTs || (pTs === prevTs && p.key === ck)) {
+        byKey.set(ck, { ...p, key: ck, _rawKey: p.key });
+      }
     }
   }
-  const normPrefs = Array.from(byKey.values()).sort((a, b) => a.key.localeCompare(b.key));
+  const normPrefs = Array.from(byKey.values())
+    .map(({ _rawKey, ...rest }) => rest)
+    .sort((a, b) => a.key.localeCompare(b.key));
   const prefMap = {};
   normPrefs.forEach((p) => { prefMap[p.key] = p.value; });
   return { runner_id: 'default', backend: memoryBackend, preferences: prefMap, preference_details: normPrefs, avoided, recent_workouts: workouts };
@@ -353,7 +386,11 @@ const PREF_ALIASES = {
 function setPreference(key, value, note = '') {
   const k = canonicalKey(key);
   const v = String(value).trim();
+  const aliases = Object.entries(PREF_ALIASES).filter(([, target]) => target === k).map(([a]) => a);
   runMem("MERGE (:Runner {id: 'default'})");
+  if (aliases.length) {
+    runMem("MATCH (:Runner {id: 'default'})-[:PREFERS]->(p:Preference) WHERE p.key IN $aliases DETACH DELETE p", { aliases });
+  }
   runMem(
     "MATCH (r:Runner {id: 'default'}) MERGE (r)-[:PREFERS]->(p:Preference {key: $key}) SET p.value = $value, p.note = $note, p.updated_at = $ts",
     { key: k, value: v, note: String(note || ''), ts: Math.floor(Date.now() / 1000) },
@@ -387,48 +424,70 @@ function clearMemory() {
 }
 
 async function boot(zone = 'paris', memorySnapshot = null) {
+  const token = ++latestBootToken;
   const t0 = performance.now();
   if (!wasmReady) {
-    await init({ module_or_path: new URL('./relate/relate_bg.wasm', import.meta.url) });
+    if (!initPromise) {
+      initPromise = init({ module_or_path: new URL('./relate/relate_bg.wasm', import.meta.url) });
+    }
+    await initPromise;
     wasmReady = true;
   }
   await ensureMemoryDb(memorySnapshot);
-  currentZone = SLICES[zone] ? zone : 'paris';
+  const targetZone = SLICES[zone] ? zone : 'paris';
+  const data = await (await fetch(SLICES[targetZone])).json();
+  if (token !== latestBootToken) return;
+
+  // Populate an isolated RelateDb instance before swapping so overlapping zone loads can never race.
+  const nextDb = new RelateDb();
+  const runNext = (stmt, params) => runOn(nextDb, stmt, params);
+  const loadNext = (stmt, rows) => {
+    for (let i = 0; i < rows.length; i += 5000) runNext(stmt, { rows: rows.slice(i, i + 5000) });
+  };
+  try {
+    runNext('CREATE CONSTRAINT junction_id IF NOT EXISTS FOR (j:Junction) REQUIRE j.id IS UNIQUE');
+    runNext('CREATE CONSTRAINT place_id IF NOT EXISTS FOR (p:Place) REQUIRE p.id IS UNIQUE');
+    loadNext(`UNWIND $rows AS r CREATE (:Junction {id: r.id, loc: point({latitude: r.lat, longitude: r.lon}),
+      ele: r.ele, stop: r.stop, signal: r.signal, block: r.block})`, data.junctions);
+    loadNext(`UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b})
+      CREATE (a)-[:RUN {len: r.len, tier: r.tier, lit: r.lit, ground: r.ground}]->(b)`, data.run);
+    if (data.cross && data.cross.length) {
+      loadNext(`UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b})
+        CREATE (a)-[:CROSS {len: r.len}]->(b)`, data.cross);
+    }
+    loadNext(`UNWIND $rows AS r CREATE (:Place {id: r.id, name: r.name, kind: r.kind,
+      loc: point({latitude: r.lat, longitude: r.lon})})`, data.places);
+    if (data.water && data.water.length) {
+      loadNext(`UNWIND $rows AS r CREATE (:Water {loc: point({latitude: r.lat, longitude: r.lon})})`, data.water);
+    }
+    if (data.toilets && data.toilets.length) {
+      loadNext(`UNWIND $rows AS r CREATE (:Toilet {loc: point({latitude: r.lat, longitude: r.lon})})`, data.toilets);
+    }
+    if (data.trams && data.trams.length) {
+      loadNext(`UNWIND $rows AS r CREATE (:TramStop {name: r.name, loc: point({latitude: r.lat, longitude: r.lon})})`, data.trams);
+    }
+    if (data.tracks && data.tracks.length) {
+      loadNext(`UNWIND $rows AS r CREATE (:Track {id: r.id, name: r.name, len_m: r.len_m, surface: r.surface, lit: r.lit, closed: r.closed, loc: point({latitude: r.lat, longitude: r.lon})})`, data.tracks);
+    }
+    loadNext('UNWIND $rows AS r MATCH (j:Junction {id: r.j}), (p:Place {id: r.p}) CREATE (j)-[:IN_PLACE]->(p)', data.in_place);
+    loadNext('UNWIND $rows AS r MATCH (a:Place {id: r.a}), (b:Place {id: r.b}) CREATE (a)-[:NEAR {m: r.m}]->(b)', data.near);
+    runNext('CREATE POINT INDEX junction_loc IF NOT EXISTS FOR (j:Junction) ON (j.loc)');
+    runNext('CREATE INDEX junction_block IF NOT EXISTS FOR (j:Junction) ON (j.block)');
+    runNext("CREATE FULLTEXT INDEX place_name IF NOT EXISTS FOR (p:Place) ON EACH [p.name] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-folding'}}");
+  } catch (err) {
+    try { nextDb.free(); } catch (_) {}
+    throw err;
+  }
+  if (token !== latestBootToken) {
+    try { nextDb.free(); } catch (_) {}
+    return;
+  }
   if (db) {
     try { db.free(); } catch (_) {}
   }
-  db = new RelateDb();
-  const data = await (await fetch(SLICES[currentZone])).json();
+  db = nextDb;
+  currentZone = targetZone;
   currentMeta = { center: data.center, radius: data.radius };
-  run('CREATE CONSTRAINT junction_id IF NOT EXISTS FOR (j:Junction) REQUIRE j.id IS UNIQUE');
-  run('CREATE CONSTRAINT place_id IF NOT EXISTS FOR (p:Place) REQUIRE p.id IS UNIQUE');
-  load(`UNWIND $rows AS r CREATE (:Junction {id: r.id, loc: point({latitude: r.lat, longitude: r.lon}),
-    ele: r.ele, stop: r.stop, signal: r.signal, block: r.block})`, data.junctions);
-  load(`UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b})
-    CREATE (a)-[:RUN {len: r.len, tier: r.tier, lit: r.lit, ground: r.ground}]->(b)`, data.run);
-  if (data.cross && data.cross.length) {
-    load(`UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b})
-      CREATE (a)-[:CROSS {len: r.len}]->(b)`, data.cross);
-  }
-  load(`UNWIND $rows AS r CREATE (:Place {id: r.id, name: r.name, kind: r.kind,
-    loc: point({latitude: r.lat, longitude: r.lon})})`, data.places);
-  if (data.water && data.water.length) {
-    load(`UNWIND $rows AS r CREATE (:Water {loc: point({latitude: r.lat, longitude: r.lon})})`, data.water);
-  }
-  if (data.toilets && data.toilets.length) {
-    load(`UNWIND $rows AS r CREATE (:Toilet {loc: point({latitude: r.lat, longitude: r.lon})})`, data.toilets);
-  }
-  if (data.trams && data.trams.length) {
-    load(`UNWIND $rows AS r CREATE (:TramStop {name: r.name, loc: point({latitude: r.lat, longitude: r.lon})})`, data.trams);
-  }
-  if (data.tracks && data.tracks.length) {
-    load(`UNWIND $rows AS r CREATE (:Track {id: r.id, name: r.name, len_m: r.len_m, surface: r.surface, lit: r.lit, closed: r.closed, loc: point({latitude: r.lat, longitude: r.lon})})`, data.tracks);
-  }
-  load('UNWIND $rows AS r MATCH (j:Junction {id: r.j}), (p:Place {id: r.p}) CREATE (j)-[:IN_PLACE]->(p)', data.in_place);
-  load('UNWIND $rows AS r MATCH (a:Place {id: r.a}), (b:Place {id: r.b}) CREATE (a)-[:NEAR {m: r.m}]->(b)', data.near);
-  run('CREATE POINT INDEX junction_loc IF NOT EXISTS FOR (j:Junction) ON (j.loc)');
-  run('CREATE INDEX junction_block IF NOT EXISTS FOR (j:Junction) ON (j.block)');
-  run("CREATE FULLTEXT INDEX place_name IF NOT EXISTS FOR (p:Place) ON EACH [p.name] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-folding'}}");
   const net = run(`MATCH (a:Junction)-[:RUN]->(b:Junction)
     RETURN [a.loc.latitude, a.loc.longitude, b.loc.latitude, b.loc.longitude] AS s`).rows.map((r) => r.s);
   postMessage({
@@ -568,22 +627,26 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     const maxOneWay = Math.max(1800, Math.round(currentMeta.radius * 1.35));
     const requested = length > 1200 ? length : 2500;
     const target = Math.min(requested, maxOneWay);
-    const entries = run(LONG_ENTRY, { lat, lon, limit: avoidedNames.length ? 6 : 1 });
-    trace.push({ title: 'Largest nearby uninterrupted block', cypher: LONG_ENTRY, ms: entries.ms });
-    let startEntry = entries.rows[0];
-    if (startEntry && avoidedCoords.length) {
-      const safe = entries.rows.find((e) => !avoidedCoords.some(([ala, alo]) => haversineM(e.lat, e.lon, ala, alo) < 160));
-      if (safe) startEntry = safe;
+    const entries = run(LONG_ENTRY, { lat, lon, limit: 6 });
+    trace.push({ title: 'Largest nearby uninterrupted blocks', cypher: LONG_ENTRY, ms: entries.ms });
+    let orderedEntries = entries.rows;
+    if (orderedEntries.length && avoidedCoords.length) {
+      const safe = orderedEntries.filter((e) => !avoidedCoords.some(([ala, alo]) => haversineM(e.lat, e.lon, ala, alo) < 160));
+      if (safe.length) orderedEntries = [...safe, ...orderedEntries.filter((e) => !safe.includes(e))];
     }
-    if (startEntry) {
+    for (let idx = 0; idx < orderedEntries.length; idx++) {
+      const startEntry = orderedEntries[idx];
       let res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.45 * target, dmax: 0.85 * target, min_m: 0.65 * target, max_m: 1.4 * target });
       if (!res.rows.length) {
         res = run(LONG_ROUTE, { s: startEntry.id, target, dmin: 0.25 * target, dmax: 0.9 * target, min_m: 0.4 * target, max_m: 1.6 * target });
       }
-      trace.push({ title: 'Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]', cypher: LONG_ROUTE, ms: res.ms });
-      const flt = filterAvoidedRows(res.rows, avoidedNames, avoidedCoords);
-      avoidedUnmet = flt.unmet;
-      rows = flt.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+      if (idx === 0) trace.push({ title: 'Traffic-light-free route via SHORTEST 1 [:RUN|CROSS]', cypher: LONG_ROUTE, ms: res.ms });
+      if (res.rows.length) {
+        const flt = filterAvoidedRows(res.rows, avoidedNames, avoidedCoords);
+        avoidedUnmet = flt.unmet;
+        rows = flt.rows.slice(0, 1).map((r) => ({ ...r, round_trip_m: 2 * r.metres }));
+        break;
+      }
     }
     if (rows.length) {
       evidence.push(`${rows[0].metres} m outbound route via RUN|CROSS: ${rows[0].interruptions} crossings, ${rows[0].traffic_lights} traffic lights`);
@@ -628,41 +691,68 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     _ids: ids,
   }));
 
+  let approach = null;
   let amenities = {};
   let comparison = null;
   let workout = null;
   if (options.length) {
-    const sample = options[0]._ids.filter((_, i) => i % Math.max(1, Math.floor(options[0]._ids.length / 20)) === 0);
-    const am = run(AMENITIES, { ids: sample });
-    trace.push({ title: 'Nearest drinking water, toilets & tram stop', cypher: AMENITIES, ms: am.ms });
-    if (am.rows.length) {
-      const a = am.rows[0];
-      amenities = {
-        water_m: a.water ? a.water.m : null,
-        water: a.water,
-        toilets_m: a.toilets ? a.toilets.m : null,
-        toilets: a.toilets,
-        tram: a.tram,
+    const startRow = run(NEAREST_JUNCTION, { lat, lon }).rows[0];
+    const fromId = startRow ? startRow.id : null;
+    for (let idx = 0; idx < options.length; idx++) {
+      const opt = options[idx];
+      let optApp = null;
+      if (fromId != null && opt._ids && opt._ids.length) {
+        if (fromId === opt._ids[0]) {
+          optApp = { metres: 0, interruptions: 0, line: [] };
+        } else {
+          const ap = run(APPROACH_WASM, { from_id: fromId, to: opt._ids[0] });
+          if (idx === 0) trace.push({ title: 'Approach route via SHORTEST 1 [:RUN|CROSS]', cypher: APPROACH_WASM, ms: ap.ms });
+          if (ap.rows.length) optApp = ap.rows[0];
+        }
+      }
+      opt.approach = optApp;
+
+      const sample = opt._ids.filter((_, i) => i % Math.max(1, Math.floor(opt._ids.length / 20)) === 0);
+      const am = run(AMENITIES, { ids: sample });
+      if (idx === 0) trace.push({ title: 'Nearest drinking water, toilets & tram stop', cypher: AMENITIES, ms: am.ms });
+      let optAm = {};
+      if (am.rows.length) {
+        const a = am.rows[0];
+        optAm = {
+          water_m: a.water ? a.water.m : null,
+          water: a.water,
+          toilets_m: a.toilets ? a.toilets.m : null,
+          toilets: a.toilets,
+          tram: a.tram,
+        };
+      }
+      opt.amenities = optAm;
+
+      const sigSample = opt._ids.filter((_, i) => i % Math.max(1, Math.floor(opt._ids.length / 12)) === 0);
+      const sigs = run(NEARBY_SIGNALS, { ids: sigSample });
+      if (idx === 0) trace.push({ title: 'Traffic lights within 250 m avoided by [:RUN]', cypher: NEARBY_SIGNALS, ms: sigs.ms });
+      opt.comparison = {
+        type: 'avoided_signals',
+        traffic_lights: sigs.rows.length,
+        signal_points: sigs.rows.map((s) => [s.lat, s.lon]),
       };
-      if (a.water) {
-        evidence.push(`drinking water ${a.water.m} m away`);
-        hops.push({ rel: `AT (${a.water.m} m)`, node: 'Water', label: 'amenity' });
-      }
-      if (a.toilets) evidence.push(`public toilets ${a.toilets.m} m away`);
-      if (a.tram) {
-        evidence.push(`tram stop ${a.tram.name} ${a.tram.m} m away`);
-        hops.push({ rel: `AT (${a.tram.m} m)`, node: `Tram ${a.tram.name}`, label: 'amenity' });
-      }
     }
-    const sigSample = options[0]._ids.filter((_, i) => i % Math.max(1, Math.floor(options[0]._ids.length / 12)) === 0);
-    const sigs = run(NEARBY_SIGNALS, { ids: sigSample });
-    trace.push({ title: 'Traffic lights within 250 m avoided by [:RUN]', cypher: NEARBY_SIGNALS, ms: sigs.ms });
-    comparison = {
-      type: 'avoided_signals',
-      traffic_lights: sigs.rows.length,
-      signal_points: sigs.rows.map((s) => [s.lat, s.lon]),
-    };
-    workout = buildWorkoutSummary(kind, options[0], reps);
+    approach = options[0].approach;
+    amenities = options[0].amenities;
+    comparison = options[0].comparison;
+    if (approach && approach.metres > 0) {
+      evidence.push(`${Math.round(approach.metres)} m approach (${approach.interruptions} crossings)`);
+    }
+    if (amenities.water) {
+      evidence.push(`drinking water ${amenities.water.m} m away`);
+      hops.push({ rel: `AT (${amenities.water.m} m)`, node: 'Water', label: 'amenity' });
+    }
+    if (amenities.toilets) evidence.push(`public toilets ${amenities.toilets.m} m away`);
+    if (amenities.tram) {
+      evidence.push(`tram stop ${amenities.tram.name} ${amenities.tram.m} m away`);
+      hops.push({ rel: `AT (${amenities.tram.m} m)`, node: `Tram ${amenities.tram.name}`, label: 'amenity' });
+    }
+    workout = buildWorkoutSummary(kind, options[0], approach, reps);
   }
 
   let tracks = [];
@@ -678,6 +768,7 @@ function answer({ kind, where, lat, lon, length, lit_priority, surface, reps, wa
     from: { lat, lon },
     main: cleanOptions[0] || null,
     options: cleanOptions,
+    approach,
     amenities,
     comparison,
     workout,
@@ -713,7 +804,15 @@ function handleToolCall(name, args = {}) {
       lat = ll[0]; lon = ll[1];
     } else if (args.where) {
       const f = findPlaces(args.where);
-      if (f.rows.length) { lat = f.rows[0].lat; lon = f.rows[0].lon; }
+      if (!f.rows.length) {
+        return {
+          result: {
+            error: `No place matches "${args.where}" in this browser zone.`,
+            hint: 'Call find_place first to resolve a valid place in the active zone.',
+          },
+        };
+      }
+      lat = f.rows[0].lat; lon = f.rows[0].lon;
     }
     const tr = run(TRACKS_AROUND, { lat, lon, radius: Number(args.radius_m || 2500) });
     return { result: { tracks: tr.rows }, tracks: tr.rows };

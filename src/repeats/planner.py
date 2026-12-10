@@ -51,7 +51,7 @@ UNWIND starts AS s
 CALL (s, b) {
   MATCH (e:Junction)
   WHERE e.block = b.id AND point.distance(e.loc, s.loc) >= $min_crow * $L AND point.distance(e.loc, s.loc) <= 1.05 * $L
-  RETURN e LIMIT 25
+  RETURN e ORDER BY abs(point.distance(e.loc, s.loc) - 0.85 * $L) LIMIT 40
 }
 MATCH p = SHORTEST 1 (s)-[:RUN]-+(e)
 WITH c, b, s, e, relationships(p) AS rs, nodes(p) AS ns
@@ -103,25 +103,35 @@ WHERE metres >= $min_m AND metres <= $max_m
 RETURN round(metres) AS metres, size([n IN nodes(p) WHERE n.stop]) AS interruptions,
        size([n IN nodes(p) WHERE n.signal]) AS traffic_lights, [n IN nodes(p) | n.id] AS ids,
        [n IN nodes(p) | round(n.ele, 1)] AS eles, [r IN relationships(p) | round(r.len, 1)] AS seg_lens
-ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.15 LIMIT 3"""
+ORDER BY abs(metres - $target) / $target + interruptions * 1000.0 / metres * 0.15 LIMIT 8"""
 
 ENTRY = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
-MATCH (j:Junction)-[:IN_BLOCK]->(b:Block) WHERE point.distance(j.loc, c) < 600
+MATCH (j:Junction)-[:IN_BLOCK]->(b:Block) WHERE point.distance(j.loc, c) < 800
 WITH b, j ORDER BY point.distance(j.loc, c)
 WITH b, collect(j)[0] AS s ORDER BY b.m DESC LIMIT $limit
 RETURN s.id AS id, b.id AS zone, round(b.m) AS zone_m,
        s.loc.latitude AS lat, s.loc.longitude AS lon"""
 
-APPROACH = """
+NEAREST_JUNCTION = """
 WITH point({latitude: $lat, longitude: $lon}) AS c
-MATCH (a:Junction) WHERE point.distance(a.loc, c) < 200
-WITH a ORDER BY point.distance(a.loc, c) LIMIT 1
-MATCH p = SHORTEST 1 (a)-[:SEG]-+(e:Junction {id: $to})
+MATCH (a:Junction) WHERE point.distance(a.loc, c) < $radius
+RETURN a.id AS id ORDER BY point.distance(a.loc, c) LIMIT 1"""
+
+PLACE_IN_GRAPH_CENTER = """
+MATCH (j:Junction)-[:IN_PLACE]->(:Place {id: $pid})
+RETURN avg(j.loc.latitude) AS lat, avg(j.loc.longitude) AS lon, count(j) AS n"""
+
+APPROACH = """
+MATCH p = SHORTEST 1 (a:Junction {id: $from_id})-[:SEG]-+(e:Junction {id: $to})
 RETURN round(reduce(m = 0.0, r IN relationships(p) | m + r.len)) AS metres,
        size([n IN nodes(p) WHERE n.stop]) AS interruptions,
        size([n IN nodes(p) WHERE n.signal]) AS traffic_lights,
        [n IN nodes(p) | n.id] AS ids"""
+
+SAMPLE_COORDS = """
+UNWIND $ids AS id MATCH (j:Junction {id: id})
+RETURN j.loc.latitude AS lat, j.loc.longitude AS lon"""
 
 AMENITIES = """
 UNWIND $ids AS id MATCH (j:Junction {id: id})
@@ -256,7 +266,8 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def _matches_avoided(item: dict, avoided: list[str] | None,
-                     avoided_coords: list[tuple[float, float]] | None = None) -> bool:
+                     avoided_coords: list[tuple[float, float]] | None = None,
+                     extra_pts: list[tuple[float, float]] | None = None) -> bool:
     if not avoided and not avoided_coords:
         return False
     if avoided:
@@ -274,7 +285,7 @@ def _matches_avoided(item: dict, avoided: list[str] | None,
                 if needle and needle in hay_norm:
                     return True
     if avoided_coords:
-        pts: list[tuple[float, float]] = []
+        pts: list[tuple[float, float]] = list(extra_pts or [])
         for ep in (item.get("start"), item.get("end")):
             if ep and ep.get("lat") is not None and ep.get("lon") is not None:
                 pts.append((float(ep["lat"]), float(ep["lon"])))
@@ -290,10 +301,14 @@ def _matches_avoided(item: dict, avoided: list[str] | None,
 
 
 def _filter_avoided(items: list[dict], avoided: list[str] | None,
-                    avoided_coords: list[tuple[float, float]] | None = None) -> tuple[list[dict], int]:
+                    avoided_coords: list[tuple[float, float]] | None = None,
+                    pts_fn=None) -> tuple[list[dict], int]:
     if (not avoided and not avoided_coords) or not items:
         return items, 0
-    kept = [it for it in items if not _matches_avoided(it, avoided, avoided_coords)]
+    kept = [
+        it for it in items
+        if not _matches_avoided(it, avoided, avoided_coords, extra_pts=pts_fn(it) if pts_fn else None)
+    ]
     excluded = len(items) - len(kept)
     return (kept if kept else items), (excluded if kept else 0)
 
@@ -364,6 +379,38 @@ class Planner:
         out.sort(key=lambda cand: _rank_match(text, cand), reverse=True)
         return out[:6]
 
+    def _sample_item_pts(self, item: dict) -> list[tuple[float, float]]:
+        if item.get("line"):
+            return []
+        ids = item.get("ids") or []
+        if len(ids) <= 2:
+            return []
+        step = max(1, len(ids) // 10)
+        rows = self._q(SAMPLE_COORDS, {"ids": ids[::step]})
+        return [(float(r["lat"]), float(r["lon"])) for r in rows]
+
+    def _filter_candidates(self, items: list[dict], avoided: list[str] | None,
+                           avoided_coords: list[tuple[float, float]] | None = None) -> tuple[list[dict], int]:
+        if not avoided:
+            return items, 0
+        coords = avoided_coords if avoided_coords is not None else self._resolve_avoided_coords(avoided)
+        pts_fn = self._sample_item_pts if coords else None
+        return _filter_avoided(items, avoided, coords, pts_fn=pts_fn)
+
+    def _compute_approach(self, from_id: int | None, to_id: int, geometry: bool,
+                          title: str | None = None) -> dict | None:
+        if from_id is None:
+            return None
+        if from_id == to_id:
+            return {"metres": 0.0, "interruptions": 0, "traffic_lights": 0, **({"line": []} if geometry else {})}
+        app = self._q(APPROACH, {"from_id": from_id, "to": to_id}, title=title)
+        if not app:
+            return None
+        opt_app = {k: v for k, v in app[0].items() if k != "ids"}
+        if geometry and len(app[0]["ids"]) >= 2:
+            opt_app["line"] = self.describe(app[0]["ids"], geometry=True).get("line", [])
+        return opt_app
+
     def locate(self, where) -> dict:
         """Accept 'lat,lon', a (lat, lon) pair or a place name; say how the name was resolved."""
         if isinstance(where, (tuple, list)):
@@ -375,10 +422,17 @@ class Planner:
         if not hits:
             raise LookupError(f"no place or street matches {where!r}")
         top = hits[0]
+        lat, lon = top["lat"], top["lon"]
+        # Large parks clipped at the city bbox (e.g. Bois de Vincennes) may have a polygon centroid outside
+        # loaded junctions; snap to their in-graph [:IN_PLACE] junctions when no junction is within 400 m.
+        if top.get("id") and not self._q(NEAREST_JUNCTION, {"lat": lat, "lon": lon, "radius": 400}):
+            snapped = self._q(PLACE_IN_GRAPH_CENTER, {"pid": top["id"]})
+            if snapped and snapped[0].get("n") and snapped[0]["lat"] is not None:
+                lat, lon = float(snapped[0]["lat"]), float(snapped[0]["lon"])
         hops = [{"node": top["name"], "label": top["kind"]}]
         loc = {
-            "lat": top["lat"],
-            "lon": top["lon"],
+            "lat": lat,
+            "lon": lon,
             "place": top,
             "park": None,
             "evidence": [f'"{where}" matched {top["name"]} ({top["kind"]})'],
@@ -466,7 +520,7 @@ class Planner:
             }
             for r in _distinct(rows, pool_n)
         ]
-        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        filtered, _ = self._filter_candidates(described, avoided)
         return filtered[:n]
 
     def hills(self, lat=None, lon=None, radius=1500, place=None, n=5, min_m=150, max_m=400,
@@ -494,7 +548,7 @@ class Planner:
             }
             for r in _distinct(rows, pool_n)
         ]
-        filtered, _ = _filter_avoided(described, avoided, self._resolve_avoided_coords(avoided))
+        filtered, _ = self._filter_candidates(described, avoided)
         return filtered[:n]
 
     def long_route(self, lat, lon, one_way_m=5000, geometry=False,
@@ -503,37 +557,44 @@ class Planner:
         avoided_coords = self._resolve_avoided_coords(avoided) if avoided else []
         entries = self._q(
             ENTRY,
-            {"lat": lat, "lon": lon, "limit": 6 if avoided else 1},
-            title="Find largest nearby uninterrupted block",
+            {"lat": lat, "lon": lon, "limit": 6},
+            title="Find largest nearby uninterrupted blocks",
         )
         if not entries:
             return None
-        chosen = entries[0]
+        ordered = entries
         if avoided_coords:
-            for cand in entries:
-                if not any(_haversine_m(cand["lat"], cand["lon"], alat, alon) < 160.0 for alat, alon in avoided_coords):
-                    chosen = cand
-                    break
-        params = {
-            "s": chosen["id"],
-            "target": float(one_way_m),
-            "dmin": 0.52 * one_way_m,
-            "dmax": 0.85 * one_way_m,
-            "min_m": 0.78 * one_way_m,
-            "max_m": 1.28 * one_way_m,
-        }
-        rows = self._q(
-            LONG_ROUTE,
-            params,
-            title=f"Traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]",
-        )
-        if not rows:
-            # Relax bounds for small/edge areas where no path reaches 78% of target distance.
+            safe = [
+                c for c in entries
+                if not any(_haversine_m(c["lat"], c["lon"], alat, alon) < 160.0 for alat, alon in avoided_coords)
+            ]
+            if safe:
+                ordered = safe + [c for c in entries if c not in safe]
+
+        rows = []
+        # Try the top nearby blocks in order so walled parks surrounded by signals still connect cleanly.
+        for idx, cand in enumerate(ordered):
+            params = {
+                "s": cand["id"],
+                "target": float(one_way_m),
+                "dmin": 0.52 * one_way_m,
+                "dmax": 0.85 * one_way_m,
+                "min_m": 0.78 * one_way_m,
+                "max_m": 1.28 * one_way_m,
+            }
             rows = self._q(
                 LONG_ROUTE,
-                {**params, "dmin": 0.38 * one_way_m, "dmax": 0.85 * one_way_m, "min_m": 0.5 * one_way_m, "max_m": 1.5 * one_way_m},
-                title=f"Relaxed traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]",
+                params,
+                title=f"Traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]" if idx == 0 else None,
             )
+            if not rows:
+                rows = self._q(
+                    LONG_ROUTE,
+                    {**params, "dmin": 0.38 * one_way_m, "dmax": 0.85 * one_way_m, "min_m": 0.5 * one_way_m, "max_m": 1.5 * one_way_m},
+                    title=f"Relaxed traffic-light-free {int(one_way_m)} m route via SHORTEST 1 [:RUN|CROSS]" if idx == 0 else None,
+                )
+            if rows:
+                break
         if not rows:
             return None
         drop = {"ids", "eles", "seg_lens"}
@@ -548,7 +609,7 @@ class Planner:
             }
             for r in pool
         ]
-        filtered, _ = _filter_avoided(described, avoided, avoided_coords)
+        filtered, _ = self._filter_candidates(described, avoided, avoided_coords)
         return filtered[0]
 
     def tracks(self, lat: float, lon: float, radius: int = 2500, n: int = 5) -> list[dict]:
@@ -647,7 +708,7 @@ class Planner:
                 plan["options"] = found
             elif kind == "long":
                 route = self.long_route(
-                    lat, lon, one_way_m=length if length > 1500 else 5000,
+                    lat, lon, one_way_m=length if length >= 1000 else 5000,
                     geometry=geometry, avoided=avoided,
                 )
                 plan["options"] = [route] if route else []
@@ -680,27 +741,25 @@ class Planner:
             if plan["options"]:
                 main = plan["options"][0]
                 plan["main"] = main
-                if avoided and _matches_avoided(main, avoided, self._resolve_avoided_coords(avoided)):
-                    evidence.append("no alternative outside avoided spot(s) was available within search radius")
-                approach_targets = plan["options"] if geometry else [main]
-                for idx, opt in enumerate(approach_targets):
-                    app = self._q(
-                        APPROACH,
-                        {"lat": lat, "lon": lon, "to": opt["ids"][0]},
+                if avoided:
+                    av_coords = self._resolve_avoided_coords(avoided)
+                    if _matches_avoided(main, avoided, av_coords, extra_pts=self._sample_item_pts(main) if av_coords else None):
+                        evidence.append("no alternative outside avoided spot(s) was available within search radius")
+                start_rows = self._q(NEAREST_JUNCTION, {"lat": lat, "lon": lon, "radius": 800})
+                from_id = start_rows[0]["id"] if start_rows else None
+                per_opt = plan["options"] if geometry else [main]
+                for idx, opt in enumerate(per_opt):
+                    opt["approach"] = self._compute_approach(
+                        from_id, opt["ids"][0], geometry,
                         title="Approach route via SHORTEST 1 [:SEG]" if idx == 0 else None,
                     )
-                    if app:
-                        opt_app = {k: v for k, v in app[0].items() if k != "ids"}
-                        if geometry and len(app[0]["ids"]) >= 2:
-                            opt_app["line"] = self.describe(app[0]["ids"], geometry=True).get("line", [])
-                        opt["approach"] = opt_app
-                    else:
-                        opt["approach"] = None
+                    opt["amenities"] = self.amenities(opt["ids"]) if idx == 0 or geometry else None
+                    opt["comparison"] = self.compare_classic(opt["ids"], kind, geometry=geometry) if idx == 0 or geometry else None
                 approach = main.get("approach")
                 plan["approach"] = approach
-                if approach:
+                if approach and approach.get("metres", 0) > 0:
                     evidence.append(f"{int(approach['metres'])} m approach, {approach['interruptions']} crossings (SEG)")
-                plan["amenities"] = self.amenities(main["ids"])
+                plan["amenities"] = main["amenities"]
                 a = plan["amenities"]
                 if a.get("water_m") is not None:
                     evidence.append(f"drinking water {int(a['water_m'])} m from the route")
@@ -710,8 +769,8 @@ class Planner:
                 if a.get("tram"):
                     evidence.append(f"tram stop {a['tram']['name']} {int(a['tram']['m'])} m away")
                     hops.append({"rel": f"AT ({int(a['tram']['m'])} m)", "node": f"Tram {a['tram']['name']}", "label": "amenity"})
-                plan["comparison"] = self.compare_classic(main["ids"], kind, geometry=geometry)
-                plan["workout"] = _build_workout_summary(kind, main, plan["approach"], reps=reps, geometry=geometry)
+                plan["comparison"] = main["comparison"]
+                plan["workout"] = _build_workout_summary(kind, main, approach, reps=reps, geometry=geometry)
             plan["evidence"] = evidence
             plan["graph_hops"] = hops
             if include_trace:

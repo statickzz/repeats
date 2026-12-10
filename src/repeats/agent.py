@@ -109,11 +109,24 @@ def _ascii_lower(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
+_NEGATED_PREF_RE = re.compile(
+    r"\b(?:not|no|never|without|avoid|pas|sans|jamais)\s+(?:on\s+)?(?:a\s+|the\s+|de\s+|des\s+|du\s+)?"
+    r"(?:(?:soft|paved|asphalt|gravel|dirt|park|bitume|asphalte|goudron|terre|souple|tarmac|lit|night|evening)\s+){0,2}"
+    r"(?:soft|paved|asphalt|gravel|dirt|trails?|paths?|roads?|bitume|asphalte|goudron|terre|souple|tarmac|lit|night|evening)\b"
+)
+
+
+def _strip_negated_prefs(low: str) -> str:
+    return re.sub(r"\s+", " ", _NEGATED_PREF_RE.sub(" ", low)).strip()
+
+
 def parse_workout_prompt(prompt: str, previous: dict | None = None,
                          default_where: str = "quinconces",
-                         saved_prefs: dict[str, str] | None = None) -> dict:
+                         saved_prefs: dict[str, str] | None = None,
+                         city_name: str = "Paris") -> dict:
     """Extract structured workout parameters, merging onto a previous turn and saved runner preferences."""
     low = _ascii_lower(prompt)
+    pref_low = _strip_negated_prefs(low)
     loc_low = _strip_avoid_clauses(low)
     prefs = saved_prefs or {}
     default_lit = str(prefs.get("lit_priority", "")).lower() in ("true", "yes", "1")
@@ -153,7 +166,7 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
 
     block_note = None
     has_distance_spec = False
-    dur_m = re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:min|mn|')\b", low)
+    dur_m = re.search(r"(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')", low)
     pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|au\s*km|min/km)?", low)
     if dur_m and pace_m and kind == "intervals":
         duration_s = int(dur_m.group(1)) * 60
@@ -180,21 +193,27 @@ def parse_workout_prompt(prompt: str, previous: dict | None = None,
             length_m = int(max(200, min(3000, int(m_m.group(1)))))
 
     lit_priority = base["lit_priority"]
-    if re.search(r"\b(soir|nuit|eclaire|eclairee|night|tonight|evening|dark|lit|lamp)\b", low):
+    if re.search(r"\b(soir|nuit|eclaire|eclairee|night|tonight|evening|dark|lit|lamp)\b", pref_low):
         lit_priority = True
-    elif re.search(r"\b(jour|matin|midi|day|daytime|morning)\b", low):
+    elif re.search(r"\b(jour|matin|midi|day|daytime|morning)\b", pref_low):
         lit_priority = False
 
     surface = base["surface"]
-    if re.search(r"\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b", low):
+    if re.search(r"\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b", pref_low):
         surface = "soft"
-    elif re.search(r"\b(bitume|asphalte|goudron|paved|asphalt|tarmac)\b", low):
+    elif re.search(r"\b(bitume|asphalte|goudron|paved|asphalt|tarmac)\b", pref_low):
         surface = "paved"
 
     explicit_where = None
+    is_paris = city_name.strip().lower() == "paris"
     for place in KNOWN_PLACES:
         if place in loc_low:
-            explicit_where = "quai des chartrons" if place in ("bordeaux riverfront", "riverfront", "quais de bordeaux", "quais") else place
+            if place in ("bordeaux riverfront", "quais de bordeaux"):
+                explicit_where = "quai des chartrons"
+            elif place in ("riverfront", "quais"):
+                explicit_where = "quai de la tournelle" if is_paris else "quai des chartrons"
+            else:
+                explicit_where = place
             break
     if not explicit_where:
         loc_m = re.search(
@@ -234,12 +253,13 @@ def _extract_preference_updates(prompt: str) -> list[tuple[str, str]]:
     low = _ascii_lower(prompt)
     if not re.search(r"\b(remember|prefer|always|usually|save my|note that|je prefere|retiens|toujours)\b", low):
         return []
+    pref_low = _strip_negated_prefs(low)
     updates: list[tuple[str, str]] = []
-    if re.search(r"\b(night|evening|lit|soir|nuit|eclaire)\b", low):
+    if re.search(r"\b(night|evening|lit|soir|nuit|eclaire)\b", pref_low):
         updates.append(("lit_priority", "true"))
-    if re.search(r"\b(soft|trail|trails|park|terre|souple)\b", low):
+    if re.search(r"\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b", pref_low):
         updates.append(("surface", "soft"))
-    elif re.search(r"\b(paved|asphalt|bitume)\b", low):
+    elif re.search(r"\b(bitume|asphalte|goudron|paved|asphalt|tarmac)\b", pref_low):
         updates.append(("surface", "paved"))
     pace_m = re.search(r"(\d)[:'m](\d{2})\s*(?:/\s*km|min/km)", low)
     if pace_m:
@@ -250,8 +270,11 @@ def _extract_preference_updates(prompt: str) -> list[tuple[str, str]]:
 def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
                          saved_updates: list[tuple[str, str]] | None = None,
                          saved_avoided: list[str] | None = None,
-                         tracks: list[dict] | None = None) -> str:
+                         tracks: list[dict] | None = None,
+                         fallback_notice: str | None = None) -> str:
     parts = []
+    if fallback_notice:
+        parts.append(fallback_notice)
     if saved_updates:
         summary = ", ".join(f"{k}={v}" for k, v in saved_updates)
         parts.append(f"Saved to your Relate runner memory ({summary}).")
@@ -320,14 +343,19 @@ async def ask_coach(store: str, prompt: str, api_key: str | None = None,
     memory = get_runner_memory(memory_store or default_memory_store_for(store))
     profile = memory.get_profile()
     prev = _LOCAL_SESSIONS.get(sid)
-    parsed = parse_workout_prompt(prompt, previous=prev, default_where=default_where, saved_prefs=profile["preferences"])
+    parsed = parse_workout_prompt(
+        prompt, previous=prev, default_where=default_where,
+        saved_prefs=profile["preferences"], city_name=city_name,
+    )
 
     if not key:
         _save_local_session(sid, parsed)
         return await _run_local_fallback(store, prompt, parsed, sid, default_where, memory)
 
     try:
-        return await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid, city_name, default_where, memory)
+        res = await _run_gemini_adk(store, prompt, key, chosen_model, parsed, sid, city_name, default_where, memory)
+        _save_local_session(sid, parsed)
+        return res
     except Exception as exc:
         _save_local_session(sid, parsed)
         fallback = await _run_local_fallback(store, prompt, parsed, sid, default_where, memory)
@@ -396,7 +424,9 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
         return plan, used_where, tracks
 
     plan, used_where, tracks = await worker.arun(_query)
+    fallback_notice = None
     if used_where != parsed["where"]:
+        fallback_notice = f"Could not find '{parsed['where']}' in this city graph; showing options near '{used_where}' instead."
         parsed = {**parsed, "where": used_where}
         _save_local_session(session_id, parsed)
     if tracks:
@@ -419,7 +449,8 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
         "mode": "local-fallback",
         "model": "local-parser",
         "answer": _format_local_answer(
-            prompt, parsed, plan, saved_updates=saved_updates, saved_avoided=saved_avoided, tracks=tracks,
+            prompt, parsed, plan, saved_updates=saved_updates, saved_avoided=saved_avoided,
+            tracks=tracks, fallback_notice=fallback_notice,
         ),
         "tool_calls": tool_calls,
         "plan": plan,

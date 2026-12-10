@@ -278,7 +278,12 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
         if a["kind"] in ("park", "wood"):
             green.update(ids)
         if a["name"]:
-            pts = [q for ring in a["rings"] for q in ring]
+            # Prefer in-graph junctions or clipped vertices so large parks on the city border stay inside bbox.
+            if ids:
+                pts = [p.coords[j] for j in ids]
+            else:
+                all_pts = [q for ring in a["rings"] for q in ring]
+                pts = [q for q in all_pts if S <= q[0] <= N and W <= q[1] <= E] or all_pts
             places.append({"id": a["id"], "name": a["name"], "kind": a["kind"],
                            "lat": sum(q[0] for q in pts) / len(pts), "lon": sum(q[1] for q in pts) / len(pts)})
             in_place.extend({"j": j, "p": a["id"]} for j in ids)

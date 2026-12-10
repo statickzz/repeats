@@ -545,6 +545,7 @@
   @media (max-width: 860px) {
     .shell { flex-direction: column-reverse; }
     .chat-aside { width: 100%; height: 55dvh; }
+    .chat-aside.collapsed { height: 52px; }
     .chat-panel { width: 100% !important; max-width: 100%; border-top: 1px solid var(--stone-200); }
     .resizer { display: none; }
     .map-stage { height: 45dvh; }
@@ -673,7 +674,7 @@
     <div class="map-legend">
       <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Workout</span>
       <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approach</span>
-      <span class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>Classic GPS</span>
+      <span id="leg-classic" class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>Classic GPS</span>
       <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#b91c1c;display:inline-block"></span>Avoided signal</span>
     </div>
   </div>
@@ -826,6 +827,7 @@ function renderMemoryBar(mem) {
   const bar = $('memory-bar');
   const pills = $('memory-pills');
   if (!mem) { bar.classList.remove('visible'); return; }
+  browserMemory = mem;
   const items = [];
   for (const [k, v] of Object.entries(mem.preferences || {})) {
     items.push(`<span class="mem-pill">${esc(k)}=${esc(v)}</span>`);
@@ -1015,8 +1017,9 @@ function drawPlanOnMap(plan, idx = 0) {
   const main = options[idx] || plan.main;
   const bounds = [];
 
-  if (showCompare && plan.comparison) {
-    const comp = plan.comparison;
+  const activeComp = (main && main.comparison) || plan.comparison;
+  if (showCompare && activeComp) {
+    const comp = activeComp;
     if (comp.line && comp.line.length > 1) {
       const cLine = L.polyline(comp.line, { color: '#b91c1c', weight: 3.5, dashArray: '5 7', opacity: 0.72 }).addTo(compareLayer);
       cLine.bindPopup(`Classic GPS: ${Math.round(comp.metres)} m, ${comp.traffic_lights} traffic lights, ${comp.interruptions} crossings`);
@@ -1052,7 +1055,7 @@ function drawPlanOnMap(plan, idx = 0) {
     }
   });
 
-  const am = plan.amenities || {};
+  const am = (main && main.amenities) || plan.amenities || {};
   if (am.water && am.water.lat) {
     L.circleMarker([am.water.lat, am.water.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 })
       .bindPopup(`Drinking water (${Math.round(am.water.m)} m)`).addTo(resultsLayer);
@@ -1136,8 +1139,8 @@ function renderCardBodyHtml(plan, tid, idx) {
   const options = (plan && plan.options) || [];
   const main = options[idx] || (plan && plan.main);
   if (!main) return '';
-  const am = (plan && plan.amenities) || {};
-  const comp = plan && plan.comparison;
+  const am = (main && main.amenities) || (plan && plan.amenities) || {};
+  const comp = (main && main.comparison) || (plan && plan.comparison);
   const wk = plan && plan.workout;
 
   const m1 = plan.kind === 'long'
@@ -1206,6 +1209,12 @@ function renderCardBodyHtml(plan, tid, idx) {
     </div>`;
   }).join('')}</div>` : '';
 
+  const tracksHtml = (plan && plan.tracks && plan.tracks.length)
+    ? `<div style="display:flex;flex-direction:column;gap:4px"><div style="font-size:11.5px;font-weight:600;color:var(--stone-600)">Nearby athletics tracks (${plan.tracks.length})</div>${plan.tracks.map((tr) =>
+        `<div class="stripe-row"><span class="stripe sky"></span><span><b>${esc(tr.name)}</b> · ${tr.len_m || '?'} m${tr.is_oval ? ' oval' : ''}${tr.surface ? ' · ' + esc(tr.surface) : ''}${tr.lit === 'yes' ? ' · lit' : ''} · ${Math.round(tr.from_m || 0)} m away</span></div>`
+      ).join('')}</div>`
+    : '';
+
   return `<div class="metrics-row">
       <div class="metric-box"><div class="metric-val">${m1.v}</div><div class="metric-lbl">${m1.l}</div></div>
       <div class="metric-box"><div class="metric-val">${m2.v}</div><div class="metric-lbl">${m2.l}</div></div>
@@ -1215,6 +1224,7 @@ function renderCardBodyHtml(plan, tid, idx) {
     ${compHtml}
     ${renderElevationSvg(main.profile)}
     ${amenHtml}
+    ${tracksHtml}
     ${optHtml}`;
 }
 
@@ -1378,7 +1388,7 @@ async function runBrowserGeminiAgent(prompt, apiKey) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   try {
-    for (let step = 0; step < 5; step++) {
+    for (let step = 0; step < 7; step++) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1427,6 +1437,13 @@ async function runBrowserGeminiAgent(prompt, apiKey) {
     latestPlan = { kind: 'tracks', main: null, options: [], tracks: latestTracks, evidence: [], graph_hops: [], trace: [] };
   } else if (latestPlan && latestTracks.length) {
     latestPlan.tracks = latestTracks;
+  }
+  if (!finalText) {
+    if (latestPlan && latestPlan.evidence && latestPlan.evidence.length) {
+      finalText = `${latestPlan.evidence.join(' · ')}.`;
+    } else if (toolCalls.length) {
+      finalText = `Updated via ${toolCalls.map((t) => t.name).join(', ')}.`;
+    }
   }
   return { answer: finalText, toolCalls, plan: latestPlan, memory: browserMemory };
 }
@@ -1483,8 +1500,11 @@ function parseBrowserPrompt(text, prevState) {
   }
   locLow = locLow.replace(/\s+/g, ' ').trim();
 
+  const negPrefRe = /\b(?:not|no|never|without|avoid|pas|sans|jamais)\s+(?:on\s+)?(?:a\s+|the\s+|de\s+|des\s+|du\s+)?(?:(?:soft|paved|asphalt|gravel|dirt|park|bitume|asphalte|goudron|terre|souple|tarmac|lit|night|evening)\s+){0,2}(?:soft|paved|asphalt|gravel|dirt|trails?|paths?|roads?|bitume|asphalte|goudron|terre|souple|tarmac|lit|night|evening)\b/g;
+  const prefLow = low.replace(negPrefRe, ' ').replace(/\s+/g, ' ').trim();
+
   let hasDistanceSpec = false;
-  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:min|mn)/);
+  const dur = low.match(/(?:\d+\s*[x×]\s*)?(\d+)\s*(?:(?:min|mn)\b|')/);
   const pace = low.match(/(\d)[:'m](\d{2})/);
   if (dur && pace && kind === 'intervals') {
     const d = Number(dur[1]) * 60, p = Number(pace[1]) * 60 + Number(pace[2]);
@@ -1504,12 +1524,12 @@ function parseBrowserPrompt(text, prevState) {
   }
 
   let lit_priority = base.lit_priority;
-  if (/\b(soir|nuit|eclaire|night|tonight|lit)\b/.test(low)) lit_priority = true;
-  else if (/\b(day|morning|matin)\b/.test(low)) lit_priority = false;
+  if (/\b(soir|nuit|eclaire|night|tonight|evening|lit)\b/.test(prefLow)) lit_priority = true;
+  else if (/\b(day|morning|matin)\b/.test(prefLow)) lit_priority = false;
 
   let surface = base.surface;
-  if (/\b(souple|terre|trail|trails|soft|gravel|dirt)\b/.test(low)) surface = 'soft';
-  else if (/\b(paved|asphalt|bitume|tarmac)\b/.test(low)) surface = 'paved';
+  if (/\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b/.test(prefLow)) surface = 'soft';
+  else if (/\b(paved|asphalt|bitume|asphalte|goudron|tarmac)\b/.test(prefLow)) surface = 'paved';
 
   const wants_tracks = /\b(track|tracks|oval|piste|athletics)\b/.test(low);
 
@@ -1531,10 +1551,12 @@ function parseBrowserPrompt(text, prevState) {
   const where = explicitWhere || base.where;
 
   const prefUpdates = [];
-  if (/\b(remember|prefer|always|save)\b/.test(low)) {
-    if (/\b(night|lit|tonight)\b/.test(low)) prefUpdates.push(['lit_priority', 'true']);
-    if (/\b(soft|trail|trails)\b/.test(low)) prefUpdates.push(['surface', 'soft']);
-    else if (/\b(paved|asphalt|bitume)\b/.test(low)) prefUpdates.push(['surface', 'paved']);
+  if (/\b(remember|prefer|always|usually|save|je prefere|retiens|toujours)\b/.test(low)) {
+    if (/\b(night|evening|lit|tonight|soir|nuit|eclaire)\b/.test(prefLow)) prefUpdates.push(['lit_priority', 'true']);
+    if (/\b(souple|terre|chemin|trail|trails|soft|gravel|dirt)\b/.test(prefLow)) prefUpdates.push(['surface', 'soft']);
+    else if (/\b(paved|asphalt|bitume|asphalte|goudron|tarmac)\b/.test(prefLow)) prefUpdates.push(['surface', 'paved']);
+    const pM = low.match(/(\d)[:'m](\d{2})\s*(?:\/\s*km|min\/km)/);
+    if (pM) prefUpdates.push(['target_pace', `${pM[1]}:${pM[2]}/km`]);
   }
 
   const hasWorkoutIntent = Boolean(explicitKind || hasDistanceSpec || wants_tracks || explicitWhere || repsM);
@@ -1591,6 +1613,7 @@ async function runCoach(promptText, reset = false) {
       const parsedHint = parseBrowserPrompt(prompt, browserState);
       if (parsedHint.zone !== worker._zone) await switchBrowserZone(parsedHint.zone, false);
       const out = await runBrowserGeminiAgent(prompt, apiKey);
+      browserState = parsedHint;
       appendModelTurn({
         answer: out.answer,
         toolCalls: out.toolCalls,
@@ -1688,9 +1711,15 @@ async function runDirectSearch() {
 }
 
 let zoneResolver = null;
+function setZoneButtonsDisabled(disabled) {
+  $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => { b.disabled = disabled; });
+}
+
 function switchBrowserZone(zone, clearChat = true) {
   return new Promise((resolve) => {
+    if (zoneResolver) { const prev = zoneResolver; zoneResolver = null; prev(); }
     zoneResolver = resolve;
+    setZoneButtonsDisabled(true);
     clearClickSelection();
     clearMapResults();
     if (clearChat) {
@@ -1705,6 +1734,8 @@ function switchBrowserZone(zone, clearChat = true) {
 
 function startWasmMode() {
   appMode = 'wasm';
+  const legClassic = $('leg-classic');
+  if (legClassic) legClassic.style.display = 'none';
   $('zone-bar').classList.add('visible');
   $('zone-label').textContent = 'Zone:';
   $('zone-buttons').innerHTML = BROWSER_ZONES.map((z) =>
@@ -1713,11 +1744,13 @@ function startWasmMode() {
   $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => {
     b.onclick = () => switchBrowserZone(b.dataset.zone);
   });
+  setZoneButtonsDisabled(true);
   $('mode-pill').className = 'mode-badge wasm';
   $('mode-pill').textContent = 'Loading...';
   worker = new Worker('./worker.js', { type: 'module' });
   worker._zone = 'paris';
   worker.onerror = (err) => {
+    setZoneButtonsDisabled(false);
     $('mode-pill').textContent = 'Error';
     showError(`Relate browser worker failed: ${err.message || 'serve web/ over HTTP/HTTPS (not file://)'}`);
     setWorking('');
@@ -1738,6 +1771,7 @@ function startWasmMode() {
       return;
     }
     if (data.type === 'fatal') {
+      setZoneButtonsDisabled(false);
       $('mode-pill').textContent = 'Error';
       showError(`Relate failed to start: ${data.error}`);
       setWorking('');
@@ -1745,6 +1779,7 @@ function startWasmMode() {
       return;
     }
     if (data.type === 'ready') {
+      setZoneButtonsDisabled(false);
       worker._zone = data.zone;
       const zmeta = BROWSER_ZONES.find((z) => z.id === data.zone) || BROWSER_ZONES[0];
       $('mode-pill').textContent = `Browser · ${data.junctions.toLocaleString()} nodes${data.memoryBackend === 'opfs' ? ' · OPFS' : ''}`;
@@ -1881,6 +1916,12 @@ async function boot() {
     if (clickMarker) clickMarker.remove();
     clickMarker = L.marker(clickPoint).addTo(map);
     $('where').value = `${clickPoint.lat.toFixed(5)}, ${clickPoint.lng.toFixed(5)}`;
+    // Sync filter controls with active runner memory when the manual filter drawer is closed.
+    if (!$('filter-drawer').classList.contains('open')) {
+      const prefs = (browserMemory && browserMemory.preferences) || {};
+      $('lit').checked = String(prefs.lit_priority || '').toLowerCase() === 'true';
+      $('surface').value = (prefs.surface === 'soft' || prefs.surface === 'paved') ? prefs.surface : 'any';
+    }
     runDirectSearch();
   });
 

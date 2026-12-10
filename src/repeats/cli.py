@@ -24,7 +24,7 @@ def resolve_cli_store(cmd: str, explicit_store: str | None) -> str:
     """Honor an explicit --store flag; otherwise prefer Paris when available."""
     if explicit_store:
         return explicit_store
-    if cmd in ("ui", "serve", "coach") and Path("data/paris.rl").exists():
+    if Path("data/paris.rl").exists():
         return "data/paris.rl"
     return "data/bordeaux.rl"
 
@@ -121,6 +121,9 @@ def main(argv=None):
                 f.write(to_gpx(main_part["line"], f"{a.cmd} {a.where}"))
             print(f"GPX written to {a.gpx}", file=sys.stderr)
         print(json.dumps(slim(out), ensure_ascii=False, indent=2))
+    except LookupError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
     finally:
         pl.close()
 
