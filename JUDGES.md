@@ -1,5 +1,7 @@
 # Judges guide: repeats (Relate by Neo4j Hackathon)
 
+**Demo video (1 min 58 s):** [Watch on YouTube](https://youtu.be/AwQp-2YVRgc)
+
 Three ways to check the project, in 1, 5, or 10 minutes. The browser demo, the local app, and the MCP server all run without an API key. The README section [Check against official traffic-light data](README.md#check-against-official-traffic-light-data) also compares the graphs with the traffic-light inventories that the City of Paris and Bordeaux Métropole publish.
 
 ## Path 1: one minute in the browser (Relate WebAssembly and OPFS)

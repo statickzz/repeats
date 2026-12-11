@@ -3,10 +3,11 @@
 # repeats
 
 [![CI](https://github.com/statickzz/repeats/actions/workflows/ci.yml/badge.svg)](https://github.com/statickzz/repeats/actions/workflows/ci.yml)
+[![Demo Video](https://img.shields.io/badge/Demo%20Video-1m58s%20YouTube-dc2626)](https://youtu.be/AwQp-2YVRgc)
 [![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-0f766e)](https://statickzz.github.io/repeats/)
 [![Judges Guide](https://img.shields.io/badge/For%20Judges-1%20min%20Guide-1c1917)](JUDGES.md)
 
-repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and out-and-back long runs that avoid the traffic lights mapped in OpenStreetMap, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app with GPX export, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
+repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and out-and-back long runs that avoid the traffic lights mapped in OpenStreetMap, using Relate graphs of Paris and Bordeaux (plus [any OpenStreetMap city](#build-another-city)) and a persistent runner memory. It works as a web app with watch-ready GPX export, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
 
 The graph is built from OpenStreetMap and holds, for every street and path, what matters to a runner:
 
@@ -21,7 +22,7 @@ Built for the Relate by Neo4j Hackathon. [JUDGES.md](JUDGES.md) gives 1-, 5-, an
 
 Try it in your browser with nothing to install. The browser demo runs Relate WebAssembly on three zones (Paris Buttes-Chaumont, Bordeaux Centre, and Bordeaux Mirail) with runner memory in OPFS, and the [local app](#1-web-app-and-gemini-coach-paris-and-bordeaux) covers both cities in full.
 
-[Launch the demo](https://statickzz.github.io/repeats/) · [Hill repeats in Paris](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [What-If simulation](https://statickzz.github.io/repeats/?app=1&xray=1&sim=1) · [Cypher console](https://statickzz.github.io/repeats/?app=1&cypher=1)
+[Watch demo video (1m58s)](https://youtu.be/AwQp-2YVRgc) · [Launch the demo](https://statickzz.github.io/repeats/) · [Hill repeats in Paris](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [What-If simulation](https://statickzz.github.io/repeats/?app=1&xray=1&sim=1) · [Cypher console](https://statickzz.github.io/repeats/?app=1&cypher=1)
 
 ![repeats web interface showing a flat, 100% car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris with 20 avoided traffic lights and Relate runner memory](docs/screenshot.png)
 
