@@ -1141,8 +1141,22 @@
     .chat-aside.collapsed { height: 52px; }
     .chat-panel { width: 100% !important; max-width: 100%; border-top: 1px solid var(--stone-200); }
     .resizer { display: none; }
-    .map-stage { height: 45dvh; }
+    /* isolation keeps Leaflet's pane z-indexes inside the map, so an open drawer can overlap its lower edge */
+    .map-stage { height: 45dvh; isolation: isolate; }
     .map-legend { display: none; }
+    .chat-footer { position: relative; }
+    .drawer-panel.open {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 100%;
+      margin-bottom: 8px;
+      z-index: 30;
+      max-height: 60dvh;
+      overflow-y: auto;
+      background: #fff;
+      box-shadow: 0 8px 28px rgba(28, 25, 23, 0.18);
+    }
   }
 </style>
 </head>
@@ -1904,6 +1918,8 @@ function kindLabel(kind) {
   return 'Flat intervals';
 }
 
+const NO_SPOT_TITLE = 'Selected point';
+
 function resolveSpotTitle(plan, main) {
   if (plan && plan.spot) return plan.spot;
   const hops = (plan && plan.graph_hops) || [];
@@ -1912,11 +1928,12 @@ function resolveSpotTitle(plan, main) {
   if (hops[0] && hops[0].node && hops[0].label !== 'stretch' && hops[0].label !== 'climb' && hops[0].label !== 'route') {
     return hops[0].node;
   }
-  if (main && Array.isArray(main.along) && main.along.length) {
-    const named = main.along.find((s) => s && !/^unnamed/i.test(s));
-    if (named) return named;
+  // A long run starts at the query point, so the streets it follows would mislabel it; unnamed ways arrive as "(footway) 945 m".
+  if (plan && plan.kind !== 'long' && main && Array.isArray(main.along)) {
+    const named = main.along.find((s) => s && !/^(unnamed|\()/i.test(s));
+    if (named) return named.replace(/\s+\d+\s*m$/, '');
   }
-  return kindLabel(plan && plan.kind);
+  return NO_SPOT_TITLE;
 }
 
 function summarizePlanBrief(plan) {
@@ -1924,10 +1941,11 @@ function summarizePlanBrief(plan) {
   if (!main) {
     return `No uninterrupted ${kindLabel(plan && plan.kind).toLowerCase()} segment was found in this area. Try another workout type or nearby spot.`;
   }
-  const spot = resolveSpotTitle(plan, main);
+  const title = resolveSpotTitle(plan, main);
+  const spot = title === NO_SPOT_TITLE ? 'the selected point' : `**${title}**`;
   const comp = (main && main.comparison) || (plan && plan.comparison);
   if (plan.kind === 'hills') {
-    return `Matched an uninterrupted **${Math.round(main.metres)} m** climb (+${main.gain} m, ${main.grade}% grade) at **${spot}** with zero road crossings.`;
+    return `Matched an uninterrupted **${Math.round(main.metres)} m** climb (+${main.gain} m, ${main.grade}% grade) at ${spot} with zero road crossings.`;
   }
   if (plan.kind === 'long') {
     const lights = comp && comp.traffic_lights;
@@ -1935,9 +1953,9 @@ function summarizePlanBrief(plan) {
       : comp.type === 'classic_route'
         ? ` The shortest path to the same turnaround point crosses ${lights} traffic lights.`
         : ` It avoids ${lights} traffic lights nearby.`;
-    return `Mapped a **${(main.round_trip_m / 1000).toFixed(1)} km** round-trip long run from **${spot}** with **0 traffic lights**.${note}`;
+    return `Mapped a **${(main.round_trip_m / 1000).toFixed(1)} km** round-trip long run from ${spot} with **0 traffic lights**.${note}`;
   }
-  return `Found an uninterrupted **${Math.round(main.metres)} m** flat stretch near **${spot}** (${Math.round(100 * (main.carfree || 0))}% car-free, 0 traffic lights).`;
+  return `Found an uninterrupted **${Math.round(main.metres)} m** flat stretch near ${spot} (${Math.round(100 * (main.carfree || 0))}% car-free, 0 traffic lights).`;
 }
 
 function renderCardBodyHtml(plan, tid, idx) {
@@ -3090,6 +3108,14 @@ async function executeCypherConsole() {
   }
 }
 
+// The X-Ray panel overlays the right side of the map, so routes fitted to the full map width end up behind it.
+function xrayFitOptions(pad, maxZoom) {
+  const panel = $('xray-panel');
+  const panelW = panel.classList.contains('open') ? panel.offsetWidth : 0;
+  const right = panelW && map.getSize().x > panelW * 2.2 ? panelW + 30 + pad : pad;
+  return { paddingTopLeft: [pad, pad], paddingBottomRight: [right, pad], maxZoom };
+}
+
 function clearSimulationOverlay() {
   lastSimData = null;
   simLayer.clearLayers();
@@ -3194,7 +3220,7 @@ function renderSimulationResult(sim, openPanel = false) {
   }
   const resetBtn = $('sim-reset-btn');
   if (resetBtn) resetBtn.onclick = () => clearSimulationOverlay();
-  if (bounds.length) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
+  if (bounds.length) map.fitBounds(bounds, xrayFitOptions(60, 15));
 }
 
 async function runWhatIfSimulation() {
@@ -3298,7 +3324,7 @@ function renderGraphXray(data) {
   }
   updateSimButtonState();
 
-  if (bounds.length) map.fitBounds(bounds, { padding: [55, 55], maxZoom: 14 });
+  if (bounds.length) map.fitBounds(bounds, xrayFitOptions(55, 14));
   if (autoSimPending && bnMarkers.length) {
     autoSimPending = false;
     runWhatIfSimulation();
