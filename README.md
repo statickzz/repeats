@@ -6,6 +6,8 @@
 
 repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and long runs without traffic lights, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
 
+repeats takes its traffic lights from OpenStreetMap, and a [check against official data](#check-against-official-traffic-light-data) compares them with the inventories that the City of Paris and Bordeaux Métropole publish. The Paris graph has a light within 15 m of 1,748 of the 1,789 signalised intersections the city lists. Paris long runs meet 0.38 official lights per km at their road crossings, and the classic shortest paths to the same end points go through 2.65 signalised intersections per km. The check also found two gaps in the graph build, and the published graphs include the fix.
+
 Built for the Relate by Neo4j Hackathon. [JUDGES.md](JUDGES.md) gives 1-, 5-, and 10-minute verification paths.
 
 Try it in your browser with nothing to install (Relate WebAssembly with OPFS storage):
@@ -116,7 +118,7 @@ python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly 
   - Read-only city graphs committed to the repo: Paris ([data/paris.rl](data/paris.rl), 35 MB, 209,519 junctions, 3,775 km of uninterrupted segments) and Bordeaux ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,175 junctions).
   - A writable runner memory graph (`data/runner_memory.rl` locally, `opfs://repeats-memory` in the browser) holding `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
 - **Relate features used:** point indexes and `point.distance`, full-text indexes with accent folding and fuzzy matching, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` writes for memory, the Python embedded client, `relate clone` compaction (150 MB down to 35 MB for Paris), and the WebAssembly build with OPFS storage.
-- **Performance rule:** route searches follow precomputed relationship types (`[:RUN]`, `[:RUN|CROSS]`) and keep per-hop conditions out of path patterns. On the Paris graph with Relate 1.6.0, the same filter written as a per-hop `WHERE` on the junctions inside a quantified path pattern ran past a 40 s timeout for each of the three start and end pairs tested, while `SHORTEST 1` over `[:RUN|CROSS]` answered them in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741).
+- **Performance rule:** route searches follow precomputed relationship types (`[:RUN]`, `[:RUN|CROSS]`) and keep per-hop conditions out of path patterns. On the Paris graph with Relate 1.6.0, the same filter written as a per-hop `WHERE` on the junctions inside a quantified path pattern ran past a 40 s timeout for each of the three start and end pairs tested, while `SHORTEST 1` over `[:RUN|CROSS]` answered them in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741). The Relate team replied on the issue that it tracks the problem internally.
 
 | Element | Meaning |
 |---|---|

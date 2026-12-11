@@ -1,6 +1,6 @@
 # Judges guide: repeats (Relate by Neo4j Hackathon)
 
-Three ways to check the project, in 1, 5, or 10 minutes. The browser demo, the local app, and the MCP server all run without an API key.
+Three ways to check the project, in 1, 5, or 10 minutes. The browser demo, the local app, and the MCP server all run without an API key. The README section [Check against official traffic-light data](README.md#check-against-official-traffic-light-data) also compares the graphs with the traffic-light inventories that the City of Paris and Bordeaux Métropole publish.
 
 ## Path 1: one minute in the browser (Relate WebAssembly and OPFS)
 
@@ -46,6 +46,9 @@ python3 scripts/browser_e2e.py
 
 # 3. 30-scenario evaluation of the live Google ADK coach (needs GEMINI_API_KEY in .env)
 .venv/bin/python scripts/eval_coach.py
+
+# 4. Check of both graphs against the official traffic-light inventories of Paris and Bordeaux Métropole (downloads about 90 MB)
+.venv/bin/python -I scripts/check_official_signals.py
 ```
 
 ## Relate capabilities, tools, and AI use
@@ -53,6 +56,6 @@ python3 scripts/browser_e2e.py
 - **Relate version:** 1.6.0 (`relate-db` for Python, `@relate/relate-wasm` for the browser).
 - **Storage modes:** read-only single-file `.rl` stores (`data/paris.rl` and `data/bordeaux.rl`, compacted with `relate clone`), a writable `.rl` runner memory (`data/runner_memory.rl`), and Relate WebAssembly with OPFS storage in the browser (`opfs://repeats-memory`).
 - **Query and index features:** point indexes (`point.distance`), full-text indexes (`standard-folding` and fuzzy `~`), `SHORTEST 1` over typed relationships (`[:RUN]`, `[:RUN|CROSS]`), quantified path patterns (at least 3% grade on every hop), `CALL` subqueries, and `MERGE` writes for memory.
-- **Performance rule:** route searches follow precomputed relationship types (`[:RUN|CROSS]`). On Paris with Relate 1.6.0, the same filter written as a per-hop `WHERE` inside a quantified path pattern ran past a 40 s timeout, while the typed search answers in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741).
+- **Performance rule:** route searches follow precomputed relationship types (`[:RUN|CROSS]`). On Paris with Relate 1.6.0, the same filter written as a per-hop `WHERE` inside a quantified path pattern ran past a 40 s timeout, while the typed search answers in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741). The Relate team replied on the issue that it tracks the problem internally.
 - **Third-party tools:** Google ADK (`LlmAgent` function tools and `HallucinationsV1Evaluator`), Gemini 3.5 Flash-Lite and Flash, the MCP stdio protocol, OpenStreetMap (ODbL), IGN RGE ALTI and Open-Meteo Copernicus DEM, Leaflet, Starlette, and Playwright.
 - **AI coding assistants:** Claude Code (Anthropic) and Google Antigravity were used throughout the project (feasibility study, most of the code, tests, and documentation) under the author's direction and review. The README section [Prior work and AI use](README.md#prior-work-and-ai-use) gives the full statement, including prior work (none) and where to enter a Gemini key.
