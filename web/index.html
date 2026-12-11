@@ -825,15 +825,24 @@
     left: 50%;
     transform: translateX(-50%);
     z-index: 550;
-    background: rgba(28, 25, 23, 0.92);
+    background: rgba(28, 25, 23, 0.94);
     color: #fff;
     border-radius: 10px;
-    padding: 8px 14px;
-    font-size: 12.5px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    padding: 9px 14px;
+    font-size: 12px;
+    line-height: 1.45;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
     display: none;
-    max-width: 90%;
+    max-width: min(520px, 88%);
     text-align: center;
+  }
+  .map-toast code {
+    font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: rgba(255, 255, 255, 0.14);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #f5f5f4;
+    white-space: nowrap;
   }
   .map-toast.visible { display: block; }
   .map-legend {
@@ -1589,12 +1598,13 @@ function renderMemoryBar(mem) {
   bar.classList.add('visible');
 }
 
-function showMapToast(msg) {
+function showMapToast(msg, asHtml = false) {
   const el = $('map-toast');
-  el.textContent = msg;
+  if (asHtml) el.innerHTML = msg;
+  else el.textContent = msg;
   el.classList.add('visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('visible'), 4200);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), 6500);
 }
 
 function drawCoverageMask(cov) {
@@ -3398,8 +3408,12 @@ async function boot() {
   $('where').oninput = () => { clickPoint = null; if (clickMarker) { clickMarker.remove(); clickMarker = null; } };
   map.on('click', (e) => {
     if (!isInsideCoverage(e.latlng.lat, e.latlng.lng)) {
-      const cname = appMode === 'local' && localCities[activeCity] ? localCities[activeCity].name : 'active';
-      showMapToast(`Outside the loaded ${cname} graph. Click inside the highlighted zone or switch city.`);
+      if (appMode === 'local') {
+        const cname = localCities[activeCity] ? localCities[activeCity].name : 'active';
+        showMapToast(`Outside the loaded ${esc(cname)} graph. Switch city, or compile any OSM city with <code>python -m repeats.build</code>.`, true);
+      } else {
+        showMapToast('Outside this browser demo slice. Switch zone, or run locally for full Paris/Bordeaux and any OSM city via <code>python -m repeats.build</code>.', true);
+      }
       return;
     }
     clickPoint = e.latlng;
