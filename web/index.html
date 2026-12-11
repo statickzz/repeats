@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>repeats — Where to run today's workout</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M7 22l6-12 5 7 4-6 3 11' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>repeats · Where to run today's workout</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin=""></script>
 <style>
@@ -45,14 +45,11 @@
   }
   .intro-hero {
     position: relative;
-    height: 132vh;
     background: var(--stone-50);
     border-bottom: 1px solid var(--stone-200);
   }
-  .intro-sticky {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
+  .intro-screen {
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -208,14 +205,12 @@
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    .intro-hero { height: auto; }
-    .intro-sticky { position: static; height: auto; min-height: 76dvh; }
+    .intro-screen { min-height: 76dvh; }
   }
   @media (max-width: 900px) {
     .intro-top { grid-template-columns: 1fr; gap: 18px; }
   }
   @media (max-width: 640px) {
-    .intro-hero { height: 125vh; }
     .intro-inner { padding: 16px 16px 0; }
     .intro-facts { grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .intro-fact { padding: 9px 10px; }
@@ -284,6 +279,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .brand-home {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
   }
   .chat-aside.collapsed .brand-title {
     flex: none;
@@ -1046,12 +1047,13 @@
 </head>
 <body>
 <section id="intro-hero" class="intro-hero" aria-label="Introduction">
-  <div class="intro-sticky">
+  <div class="intro-screen">
     <div class="intro-inner">
       <nav class="intro-nav">
         <div class="intro-brand">
+          <img src="logo.svg" width="28" height="28" alt="">
           <span>repeats</span>
-          <span class="intro-tag">Relate by Neo4j</span>
+          <span class="intro-tag">Built with Relate</span>
         </div>
         <button type="button" class="intro-ghost" id="intro-skip">Open app</button>
       </nav>
@@ -1059,7 +1061,7 @@
       <div class="intro-top">
         <div class="intro-copy">
           <h1 class="intro-h1">Where to run today's workout.</h1>
-          <p class="intro-sub">Local street-topology graphs for flat intervals, steady hill repeats, and traffic-light-free long runs — zero stopping.</p>
+          <p class="intro-sub">Relate graphs of Paris and Bordeaux find flat stretches for intervals, steady climbs for hill repeats, and long runs without traffic lights, so you can run without stopping.</p>
           <div class="intro-actions">
             <button type="button" class="intro-cta" id="intro-launch">
               <span>Open the map</span>
@@ -1136,7 +1138,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
         </button>
         <h2 class="brand-title">
-          <span id="brand-home" style="cursor:pointer" title="Back to intro">repeats</span>
+          <span id="brand-home" class="brand-home" title="Back to intro"><img src="logo.svg" width="22" height="22" alt="">repeats</span>
           <span id="mode-pill" class="mode-badge">Connecting...</span>
         </h2>
         <div class="header-actions">
@@ -1182,7 +1184,7 @@
         <div id="error-banner" class="error-banner" role="alert"></div>
 
         <div id="key-drawer" class="drawer-panel">
-          <label for="gemini-key">Gemini API Key (Google AI Studio — optional)</label>
+          <label for="gemini-key">Gemini API key (optional, from Google AI Studio)</label>
           <input id="gemini-key" type="password" placeholder="Paste your API key (stays in this browser tab)">
           <p style="margin:6px 0 0;font-size:11px;color:var(--stone-500)">Enables conversational AI coaching with Relate graph tools and persistent runner memory.</p>
         </div>
@@ -1809,12 +1811,12 @@ function summarizePlanBrief(plan) {
     return `Matched an uninterrupted **${Math.round(main.metres)} m** climb (+${main.gain} m, ${main.grade}% grade) at **${spot}** with zero road crossings.`;
   }
   if (plan.kind === 'long') {
-    const avoided = comp && comp.traffic_lights
-      ? (comp.type === 'classic_route'
-          ? ` — avoiding ${comp.traffic_lights} traffic lights compared to a classic GPS route`
-          : ` — avoiding ${comp.traffic_lights} nearby traffic lights`)
-      : '';
-    return `Mapped a **${(main.round_trip_m / 1000).toFixed(1)} km** round-trip long run from **${spot}** with **0 traffic lights**${avoided}.`;
+    const lights = comp && comp.traffic_lights;
+    const note = !lights ? ''
+      : comp.type === 'classic_route'
+        ? ` A classic GPS route to the same turnaround point crosses ${lights} traffic lights.`
+        : ` It avoids ${lights} traffic lights nearby.`;
+    return `Mapped a **${(main.round_trip_m / 1000).toFixed(1)} km** round-trip long run from **${spot}** with **0 traffic lights**.${note}`;
   }
   return `Found an uninterrupted **${Math.round(main.metres)} m** flat stretch near **${spot}** (${Math.round(100 * (main.carfree || 0))}% car-free, 0 traffic lights).`;
 }
@@ -1839,7 +1841,7 @@ function renderCardBodyHtml(plan, tid, idx) {
     ? { v: `${Math.round(100 * (main.carfree || 0))}%`, l: 'Car-free' }
     : plan.kind === 'long'
       ? { v: `${main.interruptions}`, l: 'Crossings' }
-      : { v: am.water_m != null ? `${Math.round(am.water_m)} m` : '—', l: 'Water' };
+      : { v: am.water_m != null ? `${Math.round(am.water_m)} m` : '&gt; 400 m', l: 'Water' };
 
   let compHtml = '';
   if (comp && (comp.type === 'classic_route' || (comp.signal_points && comp.signal_points.length))) {
@@ -2026,7 +2028,7 @@ function appendModelTurn({ answer, toolCalls, modeLabel, plan, llmError }) {
   }
 
   const warnHtml = llmError
-    ? `<div class="warn-note">Gemini unavailable (${esc(llmError.slice(0, 140))}) — answered with local graph parser instead.</div>`
+    ? `<div class="warn-note">Gemini is unavailable (${esc(llmError.slice(0, 140))}), so the local graph parser answered instead.</div>`
     : '';
 
   const li = document.createElement('li');
@@ -2090,7 +2092,7 @@ function callWorkerTool(name, args) {
 
 async function runBrowserGeminiAgent(prompt, apiKey) {
   const zmeta = BROWSER_ZONES.find((z) => z.id === worker._zone) || BROWSER_ZONES[0];
-  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Loaded browser zones: Paris (Buttes-Chaumont), Bordeaux Centre, Bordeaux Mirail. If the user asks for a city outside Paris or Bordeaux (e.g. Lyon, London, New York), do NOT call plan_session — honestly explain which zones are loaded. Always call tools before answering workout or track requests. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. Strict grounding: report ONLY exact spot names, track names, and numbers returned by your latest tool call — never copy distances from older workouts, never invent compass directions or nearby landmarks not in tool output, only mention lighting when lit_priority is true, and note that carfree means car-free share (not unpaved share). For distance-based intervals (e.g. 10x400 m), pass length_m directly and omit duration_min/pace_per_km. For time-based intervals (e.g. 4x4 at 2:00/km or 4x4 min at 4:15/km), ALWAYS pass duration_min and pace_per_km to plan_session so the tool computes the exact block length deterministically. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference ONLY when the user states a lasting preference (not one-off modifiers like "tonight"), call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
+  const systemText = `You are repeats, a running coach running 100% in the browser on top of an embedded Relate WebAssembly graph for ${zmeta.label} (default spot: ${zmeta.defaultWhere}) plus persistent Relate Runner Memory. Loaded browser zones: Paris (Buttes-Chaumont), Bordeaux Centre, Bordeaux Mirail. If the user asks for a city outside Paris or Bordeaux (e.g. Lyon, London, New York), do NOT call plan_session. Explain honestly which zones are loaded. Always call tools before answering workout or track requests. Reply in clean, tight English (2 to 4 short sentences, no long bulleted spec sheets, zero emojis, no em dashes) because an interactive workout card below your reply already displays full metrics, elevation profile, avoided signals, amenities, and GPX downloads. Strict grounding: report ONLY exact spot names, track names, and numbers returned by your latest tool call. Never copy distances from older workouts, never invent compass directions or nearby landmarks not in tool output, only mention lighting when lit_priority is true, and note that carfree means car-free share (not unpaved share). For distance-based intervals (e.g. 10x400 m), pass length_m directly and omit duration_min/pace_per_km. For time-based intervals (e.g. 4x4 at 2:00/km or 4x4 min at 4:15/km), ALWAYS pass duration_min and pace_per_km to plan_session so the tool computes the exact block length deterministically. For kind="long" (out-and-back), always pass ONE-WAY length_m = total_m / 2. In find_tracks results, is_oval=true means a closed oval loop (not closed to the public). Check get_runner_profile when relevant, call remember_preference ONLY when the user states a lasting preference (not one-off modifiers like "tonight"), call avoid_place for spots to avoid, call save_workout when the user asks to log a workout, call find_tracks for tracks, and call plan_session to find routes.`;
 
   const prevHistoryLen = browserChatContents.length;
   browserChatContents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -2794,9 +2796,9 @@ function initScrollRunner() {
   let rafPending = false;
   function updateOnScroll() {
     rafPending = false;
-    const travel = Math.max(1, hero.offsetHeight - window.innerHeight);
-    const p = window.scrollY / travel;
-    renderFrame(p);
+    // The runner reaches the end of its lane when half of the lane has scrolled out of view.
+    const travel = Math.max(1, hero.offsetHeight - lane.offsetHeight / 2);
+    renderFrame(window.scrollY / travel);
   }
 
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2913,7 +2915,7 @@ function closeCypherModal() {
 }
 
 function formatCypherCell(val) {
-  if (val === null || val === undefined) return '—';
+  if (val === null || val === undefined) return 'null';
   if (typeof val === 'object') return JSON.stringify(val);
   return String(val);
 }

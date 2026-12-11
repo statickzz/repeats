@@ -82,11 +82,18 @@ def main() -> None:
               return f && b && s && f.getAttribute('fill') !== b.getAttribute('fill') && Number(b.getAttribute('opacity')) < 0.7;
             }""")
             assert depth_ok, "Runner front/back limb intensity contrast missing"
-            travel = page.evaluate("document.getElementById('intro-hero').offsetHeight - window.innerHeight")
-            page.evaluate(f"window.scrollTo({{ top: {int(travel * 0.9)}, behavior: 'instant' }})")
+            hero_h, lane_h = page.evaluate(
+                "[document.getElementById('intro-hero').offsetHeight, document.getElementById('runner-lane').offsetHeight]"
+            )
+            headline_top = "document.querySelector('.intro-h1').getBoundingClientRect().top"
+            top0 = page.evaluate(headline_top)
+            target = int((hero_h - lane_h / 2) * 0.9)
+            page.evaluate(f"window.scrollTo({{ top: {target}, behavior: 'instant' }})")
             page.wait_for_timeout(120)
             x1 = float(page.evaluate("document.getElementById('runner-rig').dataset.x"))
             assert x1 - x0 > 600, f"Runner did not traverse left-to-right on scroll: {x0} -> {x1}"
+            moved = top0 - page.evaluate(headline_top)
+            assert abs(moved - target) < 2, f"Intro stayed pinned: the headline moved {moved:.0f} px for a {target} px scroll"
             page.click("#intro-launch")
             page.wait_for_timeout(200)
             print(f"2D scroll runner OK: x={x0:.0f} -> {x1:.0f} with front/back limb depth contrast")

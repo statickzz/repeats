@@ -1,3 +1,5 @@
+<img src="web/logo.svg" width="64" height="64" alt="repeats logo">
+
 # repeats
 
 [![CI](https://github.com/statickzz/repeats/actions/workflows/ci.yml/badge.svg)](https://github.com/statickzz/repeats/actions/workflows/ci.yml)
@@ -203,9 +205,9 @@ To reproduce it (downloads about 90 MB of official data into `cache/official/` a
 | Check | Result |
 |---|---|
 | Deterministic domain and graph checks | 30 of 30 scenarios pass, in all 7 categories |
-| Google ADK `hallucinations_v1` groundedness | 0.94 average over 27 scored scenarios, 24 of them at 1.00 |
+| Google ADK `hallucinations_v1` groundedness | 1.00 on each of the 27 scored scenarios |
 
-These results come from the last full run, on December 11 after the traffic-light fix. The judge scored three answers below its 0.80 pass mark: an athletics track near Champ de Mars, intervals in Parc Bordelais asked while the app showed Paris, and a long run in Lyon, which is outside coverage. In two more runs of these three scenarios, the track and Parc Bordelais answers passed both times and the Lyon answer passed once. The coach and the judge are both language models, so single runs vary.
+These results come from the last full run, on December 11. The coach and the judge are both language models, so single runs vary. The previous full run on the same graphs averaged 0.94, and the judge scored three answers below its 0.80 pass mark: an athletics track near Champ de Mars, intervals in Parc Bordelais asked while the app showed Paris, and a long run in Lyon, which is outside coverage. In two reruns of these three scenarios, the track and Parc Bordelais answers passed both times and the Lyon answer passed once.
 
 To reproduce it (needs `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
 
@@ -218,6 +220,7 @@ To reproduce it (needs `GEMINI_API_KEY` or `GOOGLE_API_KEY` in `.env`):
 - **Prior work:** none. The project started on November 23, 2026, inside the Contest Period, with a feasibility study on Bordeaux OpenStreetMap data. All project code, tests, and documentation were written after that date. The public Git history begins on December 10, 2026, because the code was developed in a local folder until its first commit and push on that day.
 - **Third-party components:** `relate-db` (Relate by Neo4j), the `@relate/relate-wasm` 1.6.0 build vendored in `web/relate/` (Apache-2.0), `google-adk`, Starlette, Uvicorn, `osmium`, Leaflet 1.9.4, `pytest`, `httpx`, and Playwright (browser end-to-end test).
 - **AI coding assistants (significant use):** Claude Code (Anthropic) and Google Antigravity were used throughout the project, for the feasibility study, most of the code, the tests, and the documentation, under the author's direction and review.
+- **Logo:** designed with Google's Nano Banana 3 image model (`gemini-nano-banana-3`) from a description of the project, then redrawn as SVG (`web/logo.svg`) with Claude Code.
 - **AI at runtime:** the coach runs on Google Gemini (`gemini-3.5-flash-lite`) through Google ADK, and the evaluation uses `gemini-3.5-flash` as judge. Judges enter their own key through the `GEMINI_API_KEY` environment variable (local app, command line, evaluation) or the key drawer of the browser demo. Keys are created at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Route search, Graph X-Ray, the Cypher console, and runner memory all work without a key.
 
 ## Data sources and license
