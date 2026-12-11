@@ -454,6 +454,7 @@ def crossing_hits(official: Official, route: dict, junctions: dict, sig_grid: Po
 
 def run_city(city: str, cfg: dict, repo: Path, data_dir: Path, refresh: bool) -> dict:
     from repeats.cities import CITY_CATALOG
+    from repeats.planner import CLASSIC_ROUTE
     from repeats.store import get_store_worker
 
     t0 = time.perf_counter()
@@ -492,7 +493,11 @@ def run_city(city: str, cfg: dict, repo: Path, data_dir: Path, refresh: bool) ->
                 sample[kind].append(r)
 
     all_routes = showcase + sample["intervals"] + sample["long"]
-    ids = sorted({j for r in all_routes for j in r["ids"]})
+    for r in all_routes:
+        if r["classic"]:
+            rows = worker.run(lambda pl, a=r["ids"][0], b=r["ids"][-1]: pl._q(CLASSIC_ROUTE, {"a": a, "b": b}))
+            r["classic"]["ids"] = rows[0]["ids"] if rows else []
+    ids = sorted({j for r in all_routes for j in r["ids"] + (r["classic"]["ids"] if r["classic"] else [])})
     junctions = {row["id"]: row for row in worker.run(lambda pl: pl._q(ROUTE_JUNCTIONS, {"ids": ids}))}
     crossings: dict[tuple, dict] = {}
     for r in all_routes:
@@ -511,6 +516,10 @@ def run_city(city: str, cfg: dict, repo: Path, data_dir: Path, refresh: bool) ->
         if r["classic"]:
             chits = route_hits(official, r["classic"]["line"], proj)
             r["classic"]["official_hits"] = hit_counts(chits)
+            # The same measure as for the long run, so the two rates compare like for like.
+            r["classic"]["crossing_points"] = sum(1 for j in r["classic"]["ids"] if junctions[j]["stop"])
+            r["classic"]["official_at_crossings"], _ = crossing_hits(
+                official, {**r["classic"], "kind": "classic", "where": r["where"]}, junctions, sig_grid, proj)
 
     bottlenecks = []
     for b in worker.run(lambda pl: pl.graph_xray())["bottlenecks"]:
@@ -528,6 +537,7 @@ def run_city(city: str, cfg: dict, repo: Path, data_dir: Path, refresh: bool) ->
         r.pop("line", None)
         if r["classic"]:
             r["classic"].pop("line", None)
+            r["classic"].pop("ids", None)
         r["start_end_ids"] = [r["ids"][0], r["ids"][-1]]
         r.pop("ids", None)
     return {
@@ -565,6 +575,10 @@ def summarize_routes(routes: list[dict]) -> dict:
             key = str(r_m)
             out[f"classic_with_hit_{key}"] = sum(1 for c in classic if c["official_hits"][key] > 0)
             out[f"classic_hits_{key}"] = sum(c["official_hits"][key] for c in classic)
+        out["classic_crossing_points"] = sum(c["crossing_points"] for c in classic)
+        for r_m in CROSSING_M:
+            key = str(r_m)
+            out[f"classic_crossing_hits_{key}"] = sum(c["official_at_crossings"][key] for c in classic)
     return out
 
 
@@ -621,7 +635,11 @@ def print_report(results: dict) -> None:
                 print(f"  {r_m:>2} m from a crossing: routes with no official signal "
                       f"{share(s[f'crossing_clean_{k}'], s['routes'])}, official intersections {s[f'crossing_hits_{k}']}")
             if "classic_routes" in s:
-                print(f"  classic routes: {s['classic_km']} km, {s['classic_graph_lights']} graph signal junctions")
+                print(f"  classic routes: {s['classic_km']} km, {s['classic_graph_lights']} graph signal junctions, "
+                      f"{s['classic_crossing_points']} road crossings")
+                for r_m in CROSSING_M:
+                    k = str(r_m)
+                    print(f"  {r_m:>2} m from a classic-route crossing: official intersections {s[f'classic_crossing_hits_{k}']}")
 
         print(f"\nCrossings within 25 m of official signal equipment ({len(res['crossing_hits'])} distinct):")
         for c in res["crossing_hits"][:15]:

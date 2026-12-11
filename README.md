@@ -6,13 +6,21 @@
 [![Live Browser Demo](https://img.shields.io/badge/Live%20Demo-Relate%20in%20Browser-0f766e)](https://statickzz.github.io/repeats/)
 [![Judges Guide](https://img.shields.io/badge/For%20Judges-1%20min%20Guide-1c1917)](JUDGES.md)
 
-repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and long runs without traffic lights, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
+repeats tells a runner where to do today's session without stopping. It finds flat stretches for intervals, steady climbs for hill repeats, athletics tracks, and out-and-back long runs that avoid the traffic lights mapped in OpenStreetMap, using Relate graphs of Paris and Bordeaux and a persistent runner memory. It works as a web app with GPX export, an AI coach, and an MCP server for AI agents. The same graph also shows where a city's network of uninterrupted paths breaks, and which crossings would reconnect it (see [For cities](#for-cities)).
 
-repeats takes its traffic lights from OpenStreetMap, and a [check against official data](#check-against-official-traffic-light-data) compares them with the inventories that the City of Paris and Bordeaux Métropole publish. The Paris graph has a light within 15 m of 1,748 of the 1,789 signalised intersections the city lists. Paris long runs meet 0.38 official lights per km at their road crossings, and the classic shortest paths to the same end points go through 2.65 signalised intersections per km. The check also found two gaps in the graph build, and the published graphs include the fix.
+The graph is built from OpenStreetMap and holds, for every street and path, what matters to a runner:
+
+- **Interruptions:** traffic lights, pedestrian crossings, road junctions, main roads, tram and rail crossings, and gates.
+- **Elevation:** the altitude of every junction, from IGN RGE ALTI in France and Copernicus DEM elsewhere, which gives the slope of every segment.
+- **Street type:** car-free path, quiet street, or road, with its surface (paved or soft) and its lighting, read from the `lit` tag or from the street lamps mapped along it.
+- **Nearby:** drinking water, toilets, tram stops, and athletics tracks.
+
+A [check against official data](#check-against-official-traffic-light-data) finds a traffic light in the Paris graph within 15 m of 1,748 of the 1,789 signalised intersections in the City of Paris inventory.
 
 Built for the Relate by Neo4j Hackathon. [JUDGES.md](JUDGES.md) gives 1-, 5-, and 10-minute verification paths.
 
-Try it in your browser with nothing to install (Relate WebAssembly with OPFS storage):
+Try it in your browser with nothing to install. The browser demo runs Relate WebAssembly on three zones (Paris Buttes-Chaumont, Bordeaux Centre, and Bordeaux Mirail) with runner memory in OPFS, and the [local app](#1-web-app-and-gemini-coach-paris-and-bordeaux) covers both cities in full.
+
 [Launch the demo](https://statickzz.github.io/repeats/) · [Hill repeats in Paris](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont) · [Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1) · [Cypher console](https://statickzz.github.io/repeats/?app=1&cypher=1)
 
 ![repeats web interface showing a flat, 100% car-free interval stretch near Champ de Mars and the Eiffel Tower in Paris with 20 avoided traffic lights and Relate runner memory](docs/screenshot.png)
@@ -21,11 +29,13 @@ Try it in your browser with nothing to install (Relate WebAssembly with OPFS sto
 
 Route planners draw a route from A to B. A runner following a training plan asks where the session can be run without stopping, and the answer depends on how streets, crossings, traffic lights, slopes, and parks connect.
 
-- **Intervals** need a flat, continuous stretch with no traffic light and no road crossing. For example, `4x4 min at 4:15/km` needs about 941 m.
-- **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for.
-- **Long runs** should avoid traffic lights. From Jardin du Luxembourg, repeats finds a 5.2 km route with no traffic light on it in OpenStreetMap, and the City of Paris inventory has no light within 25 m of any of its 28 road crossings. The shortest path to the same point goes through 13 intersections that the city lists as signalised ([official check](#check-against-official-traffic-light-data)).
-- **Graph X-Ray** groups uninterrupted segments into connected areas and finds the traffic lights between them, with one live Cypher query over `(:Block)-[:LINK {signal: true}]-(:Block)`. In Paris, the light on Rue de Crimée at the end of the Bassin de la Villette separates 4.1 km of canal paths from the 35.8 km network around Parc de la Villette ([For cities](#for-cities)).
+- **Intervals** need a flat, continuous stretch free of traffic lights and road crossings. For example, `4x4 min at 4:15/km` needs about 941 m, and on the Champ de Mars repeats finds a 953 m stretch with an elevation range of 1.3 m.
+- **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for. A quantified path pattern keeps every hop at a grade of 3% or more, and in the Parc des Buttes-Chaumont it finds 289 m at 11.2%.
+- **Long runs** should avoid traffic lights. From Jardin du Luxembourg, repeats finds a 5.2 km route, run out and back for 10.5 km, with no traffic light on it in OpenStreetMap, and the nearest light in the City of Paris inventory stands more than 25 m from each of its 28 road crossings. The shortest path to the same turnaround point crosses 8 mapped lights, at three intersections that the city also lists as signalised ([official check](#check-against-official-traffic-light-data)). In the local app, the warm-up from the runner's position to the start follows the shortest path and can cross lights.
+- **Graph X-Ray** shows the connected areas of uninterrupted segments, grouped at build time into `(:Block)` nodes, and finds the traffic lights between them with a live Cypher query over `(:Block)-[:LINK {signal: true}]-(:Block)`. In Paris, the light on Rue de Crimée at the end of the Bassin de la Villette separates 4.1 km of canal paths from the 35.8 km network around Parc de la Villette ([For cities](#for-cities)).
 - **The Cypher console** runs read-only Cypher against the active city graph or the runner memory graph (`runner_memory.rl` locally, `opfs://repeats-memory` in the browser), with preset queries.
+- **The proof panel** under each answer lists the graph hops behind it, the agent's tool calls, and every Cypher query with its time in milliseconds.
+- **The coach** reads requests in English or French (fractionné, côtes, sortie longue) and tolerates typos in place names, and the local app switches between Paris and Bordeaux from the request alone. Without an API key, a rule-based parser handles these requests.
 - **The coach's memory** keeps preferences such as "I run at night on lit paths" or "I prefer soft park trails", excludes places the runner wants to avoid, and logs workouts across sessions in a writable Relate graph.
 
 ```mermaid
@@ -39,12 +49,12 @@ graph LR
   B1 -->|"[:LINK {signal}]"| B2["(:Block)"]
   J1 -->|"[:RUN {len, lit, ground, tier}]"| J2["(:Junction)"]
   J2 -->|"[:CROSS]"| J3["(:Junction)"]
-  A["(:Water / :Toilet / :TramStop / :Track)"] -->|"[:AT {m}]"| J2
+  A["(:Water / :Toilet / :Fitness / :TramStop / :Track)"] -->|"[:AT {m}]"| J2
 ```
 
 ## Quickstart
 
-Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/). Tested with Relate 1.6.0: the command below installs `relate-db` 1.6.0, and the browser demo ships the matching `@relate/relate-wasm` 1.6.0 build in `web/relate/`. The committed city graphs were built with an earlier release and open unchanged in 1.6.0.
+Prerequisites: Python 3.10+ and [uv](https://docs.astral.sh/uv/). Tested with Relate 1.6.0: the command below installs `relate-db` 1.6.0, and the browser demo ships the matching `@relate/relate-wasm` 1.6.0 build in `web/relate/`. The committed city graphs were built with Relate 1.6.0.
 
 ```bash
 uv venv && uv pip install -e ".[agent,ui,test]"
@@ -96,7 +106,7 @@ Example MCP configuration for Claude Desktop, Cursor, or Claude Code:
 
 The server exposes 11 tools: `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`.
 
-Each tool wraps a fixed, bounded Cypher query. In our test, an open query through Relate's built-in `read_cypher` MCP tool returned 100,000 rows (1.6 MB of text) with no time limit, while every repeats tool answers in a few kilobytes and under a second.
+Each tool wraps a fixed, bounded Cypher query and answers in a few kilobytes and under a second. Relate's built-in MCP server exposes generic `read_cypher` and `get_schema` tools. In our test, an open query through `read_cypher` returned 100,000 rows (1.6 MB of text) with no time limit, and Relate's `--safe` mode refuses such reads unless they carry a `LIMIT`.
 
 The Google ADK coach (Gemini 3.5 Flash-Lite) also runs from the command line:
 
@@ -120,17 +130,18 @@ python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly 
   - Read-only city graphs committed to the repo: Paris ([data/paris.rl](data/paris.rl), 35 MB, 209,519 junctions, 3,775 km of uninterrupted segments) and Bordeaux ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,175 junctions).
   - A writable runner memory graph (`data/runner_memory.rl` locally, `opfs://repeats-memory` in the browser) holding `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
 - **Relate features used:** point indexes and `point.distance`, full-text indexes with accent folding and fuzzy matching, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, `MERGE` writes for memory, the Python embedded client, `relate clone` compaction (150 MB down to 35 MB for Paris), and the WebAssembly build with OPFS storage.
-- **Performance rule:** route searches follow precomputed relationship types (`[:RUN]`, `[:RUN|CROSS]`) and keep per-hop conditions out of path patterns. On the Paris graph with Relate 1.6.0, the same filter written as a per-hop `WHERE` on the junctions inside a quantified path pattern ran past a 40 s timeout for each of the three start and end pairs tested, while `SHORTEST 1` over `[:RUN|CROSS]` answered them in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741). The Relate team replied on the issue that it tracks the problem internally.
+- **Performance rule:** `SHORTEST 1` route searches follow precomputed relationship types (`[:RUN]`, `[:RUN|CROSS]`) and carry no per-hop condition. On the Paris graph with Relate 1.6.0, the route filter written as a per-hop `WHERE` on the junctions inside a quantified path pattern ran past a 40 s timeout for each of the three start and end pairs tested, while `SHORTEST 1` over `[:RUN|CROSS]` answered them in 4 to 20 ms. The slowdown is reported upstream with a minimal reproduction in [relatedb/relate#1741](https://github.com/relatedb/relate/issues/1741). The Relate team replied on the issue that it tracks the problem internally. The hill search keeps its per-hop grade condition because its pattern stops at 15 hops from nearby starts.
 
 | Element | Meaning |
 |---|---|
 | `(:Junction {loc, ele, stop, signal})` | Street junction with altitude and stop/traffic-light flags |
 | `[:SEG]` | Street segment with length, lighting, surface, and geometry |
 | `[:RUN]` | Uninterrupted runnable segment (no mapped crossing, traffic light, road junction, main road, rail crossing, or gate) |
-| `[:CROSS]` | Segment touching a crossing without traffic lights |
+| `[:CROSS]` | Segment touching an interruption other than a traffic light (a crossing, road junction, or gate), open to long runs |
 | `(:Block)`, `[:IN_BLOCK]`, `[:LINK]` | Connected uninterrupted `RUN` zones and links between adjacent zones |
 | `(:Place)`, `[:IN_PLACE]`, `[:NEAR]` | Parks, woods, sports grounds, and quarters, plus proximity links |
-| `(:Water)`, `(:Toilet)`, `(:TramStop)`, `(:Track)` | Runner amenities and athletics tracks attached via `[:AT]` |
+| `(:Street {name})`, `[:ON_STREET]` | Street names with a full-text index, for requests such as `4x4 min along Quai des Chartrons` |
+| `(:Water)`, `(:Toilet)`, `(:Fitness)`, `(:TramStop)`, `(:Track)` | Drinking water, toilets, fitness stations, tram stops, and athletics tracks, attached via `[:AT]` |
 | `(:Runner)`, `(:Preference)`, `(:AvoidedSpot)`, `(:WorkoutLog)` | Persistent runner memory graph updated by the AI coach |
 
 ## For cities
@@ -158,6 +169,8 @@ RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Paris.osm.pbf data/
 .venv/bin/python -m repeats.slice data/paris.rl web/slice_paris.json 48.874 2.376 1700
 ```
 
+To open a new city in the app, start it with `.venv/bin/repeats --store data/<city>.rl ui`. The app reads the map bounds, the centre, and starter requests from the graph itself.
+
 ## Audit (215 Bordeaux quarters and Paris spot checks)
 
 | Question | Result |
@@ -167,9 +180,9 @@ RELATE_BIN=/path/to/relate .venv/bin/python -m repeats.build Paris.osm.pbf data/
 | Bordeaux: uninterrupted climb within 1.5 km | Found for 44% of quarters; 135 distinct climbs listed in 0.6 s |
 | Paris: Champ de Mars, 4x4 min at 4:15/km | 953 m, flat (1.3 m range), 100% car-free, lit, at least 20 traffic lights within 250 m avoided |
 | Paris: Parc des Buttes-Chaumont hill repeats | 289 m climb, +32.3 m, 11.2% grade, 0 crossings, water 14 m away |
-| Paris: Jardin du Luxembourg 10 km long run | 0 traffic lights in OpenStreetMap and none in the City of Paris inventory within 25 m of its 28 road crossings, against 13 signalised intersections on the classic shortest path |
+| Paris: Jardin du Luxembourg 10 km long run | 0 traffic lights in OpenStreetMap and none in the City of Paris inventory within 25 m of its 28 road crossings, against 8 mapped lights at 3 officially signalised intersections on the classic shortest path |
 
-The first version of the graph had a 45% false-positive rate when checked against OpenStreetMap, because footpaths met roads without a mapped crossing or passed through gates. A stricter `[:RUN]` definition removed those cases. Altitudes were cross-checked against Copernicus 30 m data, with a median absolute difference of 0.9 m.
+The first version of the graph had a 45% false-positive rate when checked against OpenStreetMap, because footpaths met roads without a mapped crossing or passed through gates. A stricter `[:RUN]` definition removed those cases. In the feasibility study, the IGN altitudes of 90,537 Bordeaux junctions differed from Copernicus 30 m data by a median of 0.9 m, once a constant offset of 0.8 m was removed.
 
 ## Check against official traffic-light data
 
@@ -182,8 +195,9 @@ repeats takes its traffic lights from OpenStreetMap, and the app counts the ligh
 | Graph X-Ray bottlenecks with an official traffic light within 25 m | 6 of 6 | 6 of 6 |
 | Long runs with official signal equipment within 10 m of a road crossing | 68 of 93 | 19 of 82 |
 | Official traffic lights at long-run road crossings | 0.38 per km | 0.06 per km |
+| Official traffic lights at the road crossings of the shortest paths to the same end points | 1.79 per km | 0.21 per km |
 
-For comparison, the classic shortest paths to the same end points go through 2.65 official signalised intersections per km in Paris and 0.33 in Bordeaux.
+Both rates count the official lights within 10 m of the points where a route crosses a mapped road, so the long runs and the shortest paths are measured the same way. The shortest paths come from `SHORTEST 1` over every runnable segment (`[:SEG]`), which Relate measures in hops.
 
 The first run of this check found two gaps in the graph build, and the committed graphs include the fix:
 
