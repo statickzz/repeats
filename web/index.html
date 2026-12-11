@@ -3429,34 +3429,37 @@ async function boot() {
     runDirectSearch();
   });
 
-  try {
-    const res = await fetch('/api/health');
-    if (res.ok) {
-      const info = await res.json();
-      appMode = 'local';
-      localCities = info.cities || {};
-      $('mode-pill').className = 'mode-badge local';
-      if (info.memory) renderMemoryBar(info.memory);
-      const cityList = Object.values(localCities);
-      if (cityList.length > 0) {
-        $('zone-bar').classList.add('visible');
-        $('zone-label').textContent = 'City:';
-        $('zone-buttons').innerHTML = cityList.map((c) =>
-          `<button type="button" class="zone-btn" data-cid="${esc(c.id)}">${esc(c.name)}</button>`
-        ).join('');
-        $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => {
-          b.onclick = () => selectLocalCity(b.dataset.cid);
-        });
-        selectLocalCity(info.default_city || cityList[0].id);
+  // Skip the local backend probe on static GitHub Pages hosts to avoid a spurious 404 console error.
+  if (!/(?:^|\.)github\.io$/.test(location.hostname)) {
+    try {
+      const res = await fetch('/api/health');
+      if (res.ok) {
+        const info = await res.json();
+        appMode = 'local';
+        localCities = info.cities || {};
+        $('mode-pill').className = 'mode-badge local';
+        if (info.memory) renderMemoryBar(info.memory);
+        const cityList = Object.values(localCities);
+        if (cityList.length > 0) {
+          $('zone-bar').classList.add('visible');
+          $('zone-label').textContent = 'City:';
+          $('zone-buttons').innerHTML = cityList.map((c) =>
+            `<button type="button" class="zone-btn" data-cid="${esc(c.id)}">${esc(c.name)}</button>`
+          ).join('');
+          $('zone-buttons').querySelectorAll('.zone-btn').forEach((b) => {
+            b.onclick = () => selectLocalCity(b.dataset.cid);
+          });
+          selectLocalCity(info.default_city || cityList[0].id);
+        }
+        const p = new URLSearchParams(location.search);
+        if (p.get('q')) runCoach(p.get('q'), true);
+        if (p.get('sim') === '1') autoSimPending = true;
+        if (p.get('xray') === '1' || p.get('sim') === '1') toggleGraphXray(true);
+        if (p.get('cypher') === '1') openCypherModal('city', null, true);
+        return;
       }
-      const p = new URLSearchParams(location.search);
-      if (p.get('q')) runCoach(p.get('q'), true);
-      if (p.get('sim') === '1') autoSimPending = true;
-      if (p.get('xray') === '1' || p.get('sim') === '1') toggleGraphXray(true);
-      if (p.get('cypher') === '1') openCypherModal('city', null, true);
-      return;
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   startWasmMode();
 }
 
