@@ -516,19 +516,36 @@ async function boot(zone = 'paris', memorySnapshot = null) {
     const majorBlockJuncs = data.junctions.filter((j) => j.block != null && blockAgg.has(j.block) && blockAgg.get(j.block).m >= 250);
     const linkPairs = new Map();
     for (const s of sigJuncs) {
-      const nearBlocks = new Set();
+      const closestByBlock = new Map();
       for (const j of majorBlockJuncs) {
-        if (Math.abs(j.lat - s.lat) < 0.00055 && Math.abs(j.lon - s.lon) < 0.00075 && haversineM(s.lat, s.lon, j.lat, j.lon) <= 45) {
-          nearBlocks.add(j.block);
+        if (Math.abs(j.lat - s.lat) < 0.00055 && Math.abs(j.lon - s.lon) < 0.00075) {
+          const d = haversineM(s.lat, s.lon, j.lat, j.lon);
+          if (d <= 45) {
+            const prev = closestByBlock.get(j.block);
+            if (!prev || d < prev.d) closestByBlock.set(j.block, { j, d });
+          }
         }
       }
-      if (nearBlocks.size >= 2) {
-        const sorted = [...nearBlocks].sort((x, y) => blockAgg.get(y).m - blockAgg.get(x).m).slice(0, 2);
+      if (closestByBlock.size >= 2) {
+        const sorted = [...closestByBlock.keys()].sort((x, y) => blockAgg.get(y).m - blockAgg.get(x).m).slice(0, 2);
         const aId = Math.min(sorted[0], sorted[1]);
         const bId = Math.max(sorted[0], sorted[1]);
+        const ja = closestByBlock.get(aId).j;
+        const jb = closestByBlock.get(bId).j;
         const key = `${aId}:${bId}`;
         if (!linkPairs.has(key)) {
-          linkPairs.set(key, { a: aId, b: bId, lat: s.lat, lon: s.lon, ways: 1 });
+          linkPairs.set(key, {
+            a: aId,
+            b: bId,
+            lat: s.lat,
+            lon: s.lon,
+            mid_id: s.id,
+            ja_id: ja.id,
+            jb_id: jb.id,
+            len1: Math.max(5, Math.round(closestByBlock.get(aId).d)),
+            len2: Math.max(5, Math.round(closestByBlock.get(bId).d)),
+            ways: 1,
+          });
         } else {
           linkPairs.get(key).ways += 1;
         }
@@ -536,7 +553,9 @@ async function boot(zone = 'paris', memorySnapshot = null) {
     }
     if (linkPairs.size) {
       loadNext(
-        'UNWIND $rows AS r MATCH (a:Block {id: r.a}), (b:Block {id: r.b}) CREATE (a)-[:LINK {signal: true, ways: r.ways, lat: r.lat, lon: r.lon}]->(b)',
+        'UNWIND $rows AS r MATCH (a:Block {id: r.a}), (b:Block {id: r.b}) ' +
+        'CREATE (a)-[:LINK {signal: true, ways: r.ways, lat: r.lat, lon: r.lon, ' +
+        'mid_id: r.mid_id, ja_id: r.ja_id, jb_id: r.jb_id, len1: r.len1, len2: r.len2}]->(b)',
         [...linkPairs.values()],
       );
     }
@@ -991,6 +1010,16 @@ function handleToolCall(name, args = {}) {
     };
     return { result: compact, plan: plan.error ? null : plan };
   }
+  if (name === 'simulate_signal_removal') {
+    const sim = simulateSignalRemoval(null, Number(args.top_n || 1));
+    const compact = {
+      summary: sim.summary,
+      merged_components: sim.merged_components,
+      signals_removed: sim.signals_removed.map(({ unlocked_line, ...rest }) => rest),
+      transaction: { ...sim.transaction, cypher: undefined },
+    };
+    return { result: compact, simulation: sim };
+  }
   throw new Error(`Unknown tool: ${name}`);
 }
 
@@ -1060,6 +1089,7 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
       lat: Number(r.lat),
       lon: Number(r.lon),
       near_place: near[0] ? near[0].name : null,
+      label: near[0] ? near[0].name : `Blocks #${r.a_id} + #${r.b_id}`,
     });
     if (bottlenecks.length >= nBottlenecks) break;
   }
@@ -1109,6 +1139,269 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
   };
 }
 
+function simulateSignalRemoval(rawPairs = null, topN = 1) {
+  const tStart = performance.now();
+  let pairs = [];
+  if (Array.isArray(rawPairs) && rawPairs.length) {
+    const seen = new Set();
+    for (const p of rawPairs.slice(0, 6)) {
+      if (!Array.isArray(p) || p.length !== 2) continue;
+      const a = Math.min(Number(p[0]), Number(p[1]));
+      const b = Math.max(Number(p[0]), Number(p[1]));
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) continue;
+      const key = `${a}:${b}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        pairs.push([a, b]);
+      }
+    }
+  } else {
+    const count = Math.max(1, Math.min(6, Number(topN || 1)));
+    const xr = graphXray(0, count);
+    pairs = xr.bottlenecks.map((b) => [b.a_id, b.b_id]);
+  }
+  if (!pairs.length) throw new Error('No matching signal-split block pairs found to simulate.');
+
+  const items = [];
+  for (const [aId, bId] of pairs) {
+    const lr = run(
+      'MATCH (a:Block {id: $a})-[l:LINK {signal: true}]-(b:Block {id: $b}) ' +
+      'RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m, ' +
+      'l.lat AS lat, l.lon AS lon, l.mid_id AS mid_id, l.ja_id AS ja_id, l.jb_id AS jb_id, l.len1 AS len1, l.len2 AS len2 LIMIT 1',
+      { a: aId, b: bId },
+    ).rows[0];
+    if (!lr || lr.mid_id == null || lr.ja_id == null || lr.jb_id == null) continue;
+    const near = run(
+      'WITH point({latitude: $lat, longitude: $lon}) AS c ' +
+      'MATCH (p:Place) WHERE point.distance(p.loc, c) < 1000 ' +
+      'RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1',
+      { lat: lr.lat, lon: lr.lon },
+    ).rows;
+    const nearPlace = near[0] ? near[0].name : null;
+    items.push({
+      a_id: Number(lr.a_id),
+      a_m: Number(lr.a_m),
+      b_id: Number(lr.b_id),
+      b_m: Number(lr.b_m),
+      lat: Number(lr.lat),
+      lon: Number(lr.lon),
+      mid_id: Number(lr.mid_id),
+      ja_id: Number(lr.ja_id),
+      jb_id: Number(lr.jb_id),
+      len1: Number(lr.len1 || 15),
+      len2: Number(lr.len2 || 15),
+      near_place: nearPlace,
+      label: nearPlace || `Blocks #${lr.a_id} + #${lr.b_id}`,
+    });
+  }
+  if (!items.length) throw new Error('None of the selected block pairs have an active traffic-light link.');
+
+  const blockIds = [...new Set(items.flatMap((it) => [it.a_id, it.b_id]))].sort((x, y) => x - y);
+  const blockPlaces = new Map();
+  for (const bid of blockIds) {
+    const pl = run('MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1', { bid }).rows;
+    blockPlaces.set(bid, pl[0] ? pl[0].name : `Block #${bid}`);
+  }
+
+  let linkEdgesUpdated = 0;
+  let junctionsCleared = 0;
+  let runEdgesAdded = 0;
+  let mergedComponents = [];
+  const simEntries = [];
+  const tTx = performance.now();
+
+  // Execute the What-If directly on the active Relate WASM 1.6.0 graph via ADR-0028 explicit begin()/rollback().
+  db.begin();
+  try {
+    for (const it of items) {
+      const lres = run(
+        'MATCH (a:Block {id: $a})-[l:LINK {signal: true}]-(b:Block {id: $b}) ' +
+        'SET l.signal = false, l.simulated = true ' +
+        'CREATE (a)-[:SIM_MERGED]->(b) RETURN count(l) AS flipped',
+        { a: it.a_id, b: it.b_id },
+      ).rows[0];
+      linkEdgesUpdated += Number((lres && lres.flipped) || 0);
+
+      const bres = run(
+        'MATCH (ja:Junction {id: $ja}), (mid:Junction {id: $mid}), (jb:Junction {id: $jb}) ' +
+        'SET mid.signal = false, mid.stop = false ' +
+        'CREATE (ja)-[:RUN {len: $len1, tier: 1, lit: "yes", ground: "paved", simulated: true}]->(mid) ' +
+        'CREATE (mid)-[:RUN {len: $len2, tier: 1, lit: "yes", ground: "paved", simulated: true}]->(jb) ' +
+        'RETURN 1 AS mids, 2 AS added',
+        { ja: it.ja_id, mid: it.mid_id, jb: it.jb_id, len1: it.len1, len2: it.len2 },
+      ).rows[0];
+      if (bres) {
+        junctionsCleared += Number(bres.mids || 0);
+        runEdgesAdded += Number(bres.added || 0);
+      }
+    }
+
+    const compRows = run(
+      'UNWIND $ids AS bid MATCH (start:Block {id: bid}) ' +
+      'OPTIONAL MATCH (start)-[:SIM_MERGED*0..20]-(reach:Block) ' +
+      'WITH start, collect(DISTINCT reach) AS bs ' +
+      'RETURN [b IN bs | {id: b.id, m: round(b.m)}] AS members',
+      { ids: blockIds },
+    ).rows;
+    const seenComps = new Set();
+    for (const cr of compRows) {
+      const members = (cr.members || []).slice().sort((x, y) => Number(x.id) - Number(y.id));
+      const key = members.map((m) => Number(m.id)).join(',');
+      if (!key || seenComps.has(key)) continue;
+      seenComps.add(key);
+      const afterM = members.reduce((s, m) => s + Number(m.m), 0);
+      const beforeMaxM = members.reduce((mx, m) => Math.max(mx, Number(m.m)), 0);
+      const largest = members.reduce((best, m) => (Number(m.m) > Number(best.m) ? m : best), members[0]);
+      mergedComponents.push({
+        block_ids: members.map((m) => Number(m.id)),
+        block_count: members.length,
+        before_max_m: beforeMaxM,
+        after_merged_m: afterM,
+        gained_m: afterM - beforeMaxM,
+        label: blockPlaces.get(Number(largest.id)) || `Block #${largest.id}`,
+      });
+    }
+    mergedComponents.sort((x, y) => y.after_merged_m - x.after_merged_m);
+
+    for (const it of items) {
+      const candA = run(
+        'MATCH (ja:Junction {id: $ja}), (fa:Junction {block: $a}) ' +
+        'WHERE point.distance(fa.loc, ja.loc) >= 80 AND point.distance(fa.loc, ja.loc) <= 850 ' +
+        'RETURN fa.id AS id ORDER BY abs(point.distance(fa.loc, ja.loc) - 420) ASC LIMIT 5',
+        { ja: it.ja_id, a: it.a_id },
+      ).rows.map((r) => r.id);
+      if (!candA.length) candA.push(it.ja_id);
+      const candB = run(
+        'MATCH (jb:Junction {id: $jb}), (fb:Junction {block: $b}) ' +
+        'WHERE point.distance(fb.loc, jb.loc) >= 80 AND point.distance(fb.loc, jb.loc) <= 850 ' +
+        'RETURN fb.id AS id ORDER BY abs(point.distance(fb.loc, jb.loc) - 420) ASC LIMIT 5',
+        { jb: it.jb_id, b: it.b_id },
+      ).rows.map((r) => r.id);
+      if (!candB.length) candB.push(it.jb_id);
+
+      let unlocked = null;
+      for (const faId of candA) {
+        for (const fbId of candB) {
+          const row = run(
+            'MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) ' +
+            'OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN]-+(fb) ' +
+            'RETURN CASE WHEN p IS NULL THEN null ELSE length(p) END AS hops, ' +
+            'CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS metres, ' +
+            'CASE WHEN p IS NULL THEN null ELSE size([n IN nodes(p) WHERE n.signal]) END AS signals, ' +
+            'CASE WHEN p IS NULL THEN [] ELSE [n IN nodes(p) | [n.loc.latitude, n.loc.longitude]] END AS line',
+            { fa: faId, fb: fbId },
+          ).rows[0];
+          if (row && row.hops != null) {
+            unlocked = {
+              fa_id: faId,
+              fb_id: fbId,
+              hops: Number(row.hops),
+              metres: Number(row.metres),
+              signals: Number(row.signals),
+              line: row.line || [],
+            };
+            break;
+          }
+        }
+        if (unlocked) break;
+      }
+      simEntries.push({ it, unlocked });
+    }
+  } finally {
+    db.rollback();
+  }
+  const txMs = Math.round((performance.now() - tTx) * 10) / 10;
+
+  const remRun = Number((run('MATCH ()-[r:RUN {simulated: true}]-() RETURN count(r) AS c').rows[0] || {}).c || 0);
+  const remMerge = Number((run('MATCH ()-[r:SIM_MERGED]-() RETURN count(r) AS c').rows[0] || {}).c || 0);
+
+  const signalsRemoved = simEntries.map(({ it, unlocked }) => {
+    let beforeNonstopM = null;
+    let beforeDetourM = null;
+    let detourSavedM = 0;
+    if (unlocked) {
+      const bRun = run(
+        'MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) ' +
+        'OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN]-+(fb) ' +
+        'RETURN CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS m',
+        { fa: unlocked.fa_id, fb: unlocked.fb_id },
+      ).rows[0];
+      if (bRun && bRun.m != null) beforeNonstopM = Number(bRun.m);
+      const bRc = run(
+        'MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) ' +
+        'OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN|CROSS]-+(fb) ' +
+        'RETURN CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS m',
+        { fa: unlocked.fa_id, fb: unlocked.fb_id },
+      ).rows[0];
+      if (bRc && bRc.m != null) {
+        beforeDetourM = Number(bRc.m);
+        detourSavedM = Math.max(0, beforeDetourM - unlocked.metres);
+      }
+    }
+    return {
+      a_id: it.a_id,
+      a_m: it.a_m,
+      b_id: it.b_id,
+      b_m: it.b_m,
+      lat: it.lat,
+      lon: it.lon,
+      street: null,
+      near_place: it.near_place,
+      label: it.label,
+      before_nonstop_m: beforeNonstopM,
+      after_nonstop_m: unlocked ? unlocked.metres : null,
+      after_hops: unlocked ? unlocked.hops : null,
+      after_signals: unlocked ? unlocked.signals : null,
+      before_detour_m: beforeDetourM,
+      detour_saved_m: detourSavedM,
+      before_shortest_m: null,
+      before_shortest_signals: null,
+      unlocked_line: unlocked ? unlocked.line : [],
+    };
+  });
+
+  const largestBeforeM = mergedComponents.reduce((mx, c) => Math.max(mx, c.before_max_m), 0);
+  const largestAfterM = mergedComponents.reduce((mx, c) => Math.max(mx, c.after_merged_m), 0);
+  const totalGainedM = mergedComponents.reduce((s, c) => s + c.gained_m, 0);
+  const blocksMerged = mergedComponents.reduce((s, c) => s + c.block_count, 0);
+  const f = items[0];
+  const txCypher =
+    `// Executed in-tab inside Relate WASM 1.6.0 db.begin() ... db.rollback()\n` +
+    `MATCH (a:Block {id: ${f.a_id}})-[l:LINK {signal: true}]-(b:Block {id: ${f.b_id}})\n` +
+    `SET l.signal = false, l.simulated = true\n` +
+    `CREATE (a)-[:SIM_MERGED]->(b);\n` +
+    `MATCH (ja:Junction {id: ${f.ja_id}}), (mid:Junction {id: ${f.mid_id}}), (jb:Junction {id: ${f.jb_id}})\n` +
+    `SET mid.signal = false, mid.stop = false\n` +
+    `CREATE (ja)-[:RUN {len: ${f.len1}, simulated: true}]->(mid)-[:RUN {len: ${f.len2}, simulated: true}]->(jb);\n` +
+    `MATCH p = SHORTEST 1 (fa:Junction)-[:RUN]-+(fb:Junction)\n` +
+    `RETURN length(p) AS hops, round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) AS metres;\n` +
+    `// db.rollback() -> verified 0 simulated edges remain`;
+
+  return {
+    signals_removed: signalsRemoved,
+    merged_components: mergedComponents,
+    summary: {
+      signals_simulated: signalsRemoved.length,
+      blocks_merged: blocksMerged,
+      largest_before_m: largestBeforeM,
+      largest_after_m: largestAfterM,
+      total_gained_m: totalGainedM,
+      routes_unlocked: signalsRemoved.filter((s) => s.after_nonstop_m != null).length,
+    },
+    transaction: {
+      engine: 'Relate WASM 1.6.0 explicit transaction (db.begin -> db.rollback)',
+      junctions_cleared: junctionsCleared,
+      run_edges_added: runEdgesAdded,
+      link_edges_updated: linkEdgesUpdated,
+      rolled_back: true,
+      remaining_simulated_edges: remRun + remMerge,
+      tx_ms: txMs,
+      total_ms: Math.round((performance.now() - tStart) * 10) / 10,
+      cypher: txCypher,
+    },
+  };
+}
+
 onmessage = (e) => {
   const msg = e.data || {};
   if (msg.cmd === 'load_zone') {
@@ -1128,6 +1421,18 @@ onmessage = (e) => {
         return;
       }
       postMessage({ type: 'xray_result', reqId: msg.reqId, error: String(err.message || err) });
+    }
+    return;
+  }
+  if (msg.cmd === 'simulate') {
+    try {
+      postMessage({ type: 'simulate_result', reqId: msg.reqId, data: simulateSignalRemoval(msg.pairs || null, msg.top_n || 1) });
+    } catch (err) {
+      if (isWasmTrap(err)) {
+        postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });
+        return;
+      }
+      postMessage({ type: 'simulate_result', reqId: msg.reqId, error: String(err.message || err) });
     }
     return;
   }

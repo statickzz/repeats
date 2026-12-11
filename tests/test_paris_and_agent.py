@@ -12,6 +12,7 @@ from repeats.store import get_store_worker
 
 ROOT = Path(__file__).resolve().parents[1]
 PARIS_STORE = str(ROOT / "data" / "paris.rl")
+BORDEAUX_STORE = str(ROOT / "data" / "bordeaux.rl")
 pytestmark = pytest.mark.skipif(not os.path.exists(PARIS_STORE), reason="data/paris.rl is not built")
 
 
@@ -126,6 +127,7 @@ def test_adk_toolset_wiring_and_no_env_mutation(tmp_path):
         assert set(tools) == {
             "get_runner_profile", "remember_preference", "avoid_place",
             "find_place", "find_tracks", "plan_session", "save_workout",
+            "simulate_signal_removal",
         }
         assert tools["remember_preference"]("surface", "soft")["stored"] is True
         assert tools["get_runner_profile"]()["preferences"]["surface"] == "soft"
@@ -399,3 +401,81 @@ def test_graph_xray_and_readonly_cypher_endpoints(tmp_path):
     ):
         rb = client.post("/api/cypher", json={"city": "paris", "target": "city", "query": bad_q})
         assert rb.status_code == 400, f"Write/multi query should be rejected: {bad_q}"
+
+
+def test_transactional_what_if_simulation_and_rollback_immutability(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from starlette.testclient import TestClient
+    from repeats.mcp_server import TOOLS, run_tool, slim
+    from repeats.planner import Planner
+    from repeats.server import create_app
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    paris_sha_before = hashlib.sha256(Path(PARIS_STORE).read_bytes()).hexdigest()
+    bdx_sha_before = hashlib.sha256(Path(BORDEAUX_STORE).read_bytes()).hexdigest()
+
+    app = create_app(PARIS_STORE, memory_store=str(tmp_path / "sim_mem.rl"))
+    client = TestClient(app)
+
+    # 1. Multi-signal compounding simulation on Paris (#1 + #2 share block 140 -> 3 merged blocks)
+    xray = client.get("/api/xray?city=paris").json()
+    top2 = [[b["a_id"], b["b_id"]] for b in xray["bottlenecks"][:2]]
+    res = client.post("/api/simulate", json={"city": "paris", "pairs": top2})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["city"] == "paris"
+    assert body["summary"]["signals_simulated"] == 2
+    assert body["summary"]["routes_unlocked"] == 2
+    assert body["summary"]["largest_after_m"] > body["summary"]["largest_before_m"]
+    assert body["merged_components"][0]["block_count"] >= 3
+    tx = body["transaction"]
+    assert tx["rolled_back"] is True
+    assert tx["remaining_simulated_edges"] == 0
+    assert tx["run_edges_added"] >= 4
+    for s in body["signals_removed"]:
+        assert s["before_nonstop_m"] is None
+        assert s["after_nonstop_m"] is not None and s["after_nonstop_m"] >= 400
+        assert s["after_signals"] == 0
+        assert len(s["unlocked_line"]) >= 3
+
+    # 2. Location-based simulation on Bordeaux
+    res_bdx = client.post("/api/simulate", json={"city": "bordeaux", "where": "Quai Deschamps", "top_n": 1})
+    assert res_bdx.status_code == 200
+    bdx_body = res_bdx.json()
+    assert bdx_body["summary"]["signals_simulated"] == 1
+    assert bdx_body["transaction"]["remaining_simulated_edges"] == 0
+    assert bdx_body["signals_removed"][0]["after_signals"] == 0
+
+    # 3. Invalid pair payloads are cleanly rejected with HTTP 400
+    assert client.post("/api/simulate", json={"city": "paris", "pairs": []}).status_code == 400
+    assert client.post("/api/simulate", json={"city": "paris", "pairs": [[999999, 888888]]}).status_code == 400
+
+    # 4. Local coach handles natural-language what-if prompt and attaches simulation payload
+    res_coach = client.post("/api/coach", json={
+        "city": "paris",
+        "prompt": "What if Paris removes the traffic light at Rue de Crimee?",
+    })
+    assert res_coach.status_code == 200
+    cbody = res_coach.json()
+    assert cbody.get("simulation") is not None
+    assert cbody["simulation"]["transaction"]["rolled_back"] is True
+    assert cbody["simulation"]["transaction"]["remaining_simulated_edges"] == 0
+
+    # 5. MCP tool exposes compact simulate_signal_removal without geometry bloat
+    assert any(t["name"] == "simulate_signal_removal" for t in TOOLS)
+    pl = Planner(PARIS_STORE)
+    try:
+        mcp_out = slim(run_tool(pl, "simulate_signal_removal", {"top_n": 2}))
+        encoded = json.dumps(mcp_out)
+        assert len(encoded) < 4096
+        assert "unlocked_line" not in encoded
+        assert mcp_out["transaction"]["remaining_simulated_edges"] == 0
+    finally:
+        pl.close()
+
+    # 6. Both committed .rl stores remain bit-for-bit identical on disk
+    assert hashlib.sha256(Path(PARIS_STORE).read_bytes()).hexdigest() == paris_sha_before
+    assert hashlib.sha256(Path(BORDEAUX_STORE).read_bytes()).hexdigest() == bdx_sha_before

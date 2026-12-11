@@ -58,6 +58,7 @@ Rules:
   - Apply saved preferences unless overridden, and call `plan_session`.
 - Support multi-turn adjustments cleanly: carry over unchanged parameters from earlier turns and call `plan_session` again.
 - Whenever the user asks to log or save a planned or completed workout, call `save_workout` so it persists in Relate memory.
+- When the user asks a what-if question about removing traffic-light bottlenecks (for example "what if Paris removes the traffic light at Rue de Crimee?" or "simulate removing the top 2 bottleneck lights"), call `simulate_signal_removal` and report the exact merged uninterrupted km, newly unlocked nonstop route length, detour saved, and that the Relate transaction rolled back with 0 remaining simulated edges.
 - Always report the exact spot name (`spot`) and exact numbers (`metres`, `gain`, `ele_range`) returned by your latest `plan_session` or `find_tracks` tool call. NEVER copy distances or spot names from older `recent_workouts` in runner memory. Strict grounding: ONLY state facts explicitly returned by the tools. Never invent compass directions (north/south/east/west), landmark names, or amenities not in the tool output, only mention lighting when `lit_priority` is true, and note that `carfree` means car-free share (NOT unpaved/soft surface share).
 - Keep your reply tight and practical (2 to 4 short sentences, no long bulleted spec sheets, no em dashes). An interactive workout card right below your message already displays all metrics, elevation profile, avoided traffic lights, amenities, and GPX exports, so name the chosen spot, give the headline takeaway and one useful running note (lighting, surface, approach, or transit), and invite a quick adjustment if needed."""
 
@@ -397,7 +398,7 @@ def _format_local_answer(prompt: str, parsed: dict, plan: dict | None,
         )
         if comp.get("type") == "classic_route":
             parts.append(
-                f"Compared to a classic GPS route: avoided {comp['traffic_lights']} traffic light(s) and {comp['interruptions']} crossings."
+                f"Compared to the shortest path: avoided {comp['traffic_lights']} traffic light(s) and {comp['interruptions']} crossings."
             )
     else:
         parts.append(
@@ -479,6 +480,43 @@ async def _run_local_fallback(store: str, prompt: str, parsed: dict, session_id:
             "answer": _format_local_answer(prompt, parsed, None, saved_updates=saved_updates, saved_avoided=saved_avoided),
             "tool_calls": tool_calls,
             "plan": None,
+            "parsed": parsed,
+            "memory": memory.get_profile(),
+        }
+
+    low_prompt = _ascii_lower(prompt)
+    if re.search(r"\b(what\s*if|simulate|simulation|remove\s+(?:the\s+)?(?:top\s+\d+\s+)?(?:bottleneck|traffic\s+light|signal)|supprim\w*\s+.*feu)\b", low_prompt):
+        n_m = re.search(r"\b(?:top\s+)?([1-6])\s+(?:bottleneck|traffic|signal|light|feu)", low_prompt)
+        top_n = int(n_m.group(1)) if n_m else 1
+        cands = extract_location_candidates(prompt)
+        use_where = cands[0] if cands and not re.fullmatch(r"(?:paris|bordeaux)", cands[0]) else None
+        try:
+            sim = await worker.arun(lambda pl: pl.simulate_signal_removal(top_n=top_n, where=use_where, geometry=True))
+        except (LookupError, ValueError):
+            sim = await worker.arun(lambda pl: pl.simulate_signal_removal(top_n=top_n, geometry=True))
+        tool_calls.append({"name": "simulate_signal_removal", "args": {"where": use_where, "top_n": top_n}})
+        s = sim["summary"]
+        tx = sim["transaction"]
+        first = sim["signals_removed"][0] if sim["signals_removed"] else None
+        route_note = (
+            f" Unlocked a continuous {first['after_nonstop_m']} m [:RUN] route across {first['label']} (0 signals)."
+            if first and first.get("after_nonstop_m")
+            else ""
+        )
+        ans = (
+            f"Simulated removing {s['signals_simulated']} bottleneck traffic light(s) inside a rolled-back Relate transaction "
+            f"({tx['tx_ms']} ms, {tx['run_edges_added']} temporary [:RUN] edges mutated, {tx['remaining_simulated_edges']} remaining after rollback). "
+            f"Largest uninterrupted network grows from {s['largest_before_m'] / 1000:.1f} km to {s['largest_after_m'] / 1000:.1f} km "
+            f"(+{s['total_gained_m'] / 1000:.1f} km across {s['blocks_merged']} merged blocks).{route_note}"
+        )
+        return {
+            "session_id": session_id,
+            "mode": "local-fallback",
+            "model": "local-parser",
+            "answer": ans,
+            "tool_calls": tool_calls,
+            "plan": None,
+            "simulation": sim,
             "parsed": parsed,
             "memory": memory.get_profile(),
         }
@@ -655,7 +693,28 @@ def _build_adk_tools(store: str, city_name: str, memory, captured: dict,
         captured["tool_calls"].append({"name": "save_workout", "args": {"where": where, "kind": kind, "length_m": int(length_m)}})
         return res
 
-    return [get_runner_profile, remember_preference, avoid_place, find_place, find_tracks, plan_session, save_workout]
+    def simulate_signal_removal(where: Optional[str] = None, top_n: int = 1) -> dict:
+        """Run a rolled-back Relate transaction simulating removal of 1 to 6 bottleneck traffic lights.
+
+        Args:
+            where: Optional place or street name near the traffic light to simulate removing.
+            top_n: Number of top bottleneck traffic lights to remove simultaneously (1 to 6).
+        """
+        resolved = _normalize_bare_city_where(where, city_name, default_where) if where else None
+        use_where = None if (where and resolved == default_where) else where
+        count = max(1, min(6, int(top_n)))
+        try:
+            full = worker.run(lambda pl: pl.simulate_signal_removal(top_n=count, where=use_where, geometry=True))
+        except (LookupError, ValueError) as exc:
+            captured["tool_calls"].append({"name": "simulate_signal_removal", "args": {"where": use_where, "top_n": count}})
+            return {"error": str(exc)}
+        captured["simulation"] = full
+        captured["tool_calls"].append({"name": "simulate_signal_removal", "args": {"where": use_where, "top_n": count}})
+        return slim({k: v for k, v in full.items() if k != "transaction"} | {
+            "transaction": {k: v for k, v in full["transaction"].items() if k != "cypher"}
+        })
+
+    return [get_runner_profile, remember_preference, avoid_place, find_place, find_tracks, plan_session, save_workout, simulate_signal_removal]
 
 
 async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
@@ -673,7 +732,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
     if _ADK_SESSION_SERVICE is None:
         _ADK_SESSION_SERVICE = InMemorySessionService()
 
-    captured: dict = {"plan": None, "tracks": [], "tool_calls": []}
+    captured: dict = {"plan": None, "tracks": [], "simulation": None, "tool_calls": []}
     tools = _build_adk_tools(store, city_name, memory, captured, default_where=default_where)
     cities_str = ", ".join(available_cities) if available_cities else city_name
     instruction = COACH_INSTRUCTION_TEMPLATE.format(
@@ -733,6 +792,7 @@ async def _run_gemini_adk(store: str, prompt: str, api_key: str, model: str,
         "answer": answer,
         "tool_calls": captured["tool_calls"],
         "plan": plan,
+        "simulation": captured["simulation"],
         "parsed": parsed,
         "memory": memory.get_profile(),
     }

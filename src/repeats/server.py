@@ -208,6 +208,43 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         data["city"] = cid
         return JSONResponse(data)
 
+    async def api_simulate(request: Request):
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
+        cid, _ = _resolve_city(body.get("city"))
+        raw_pairs = body.get("pairs")
+        pairs: list[tuple[int, int]] | None = None
+        if raw_pairs is not None:
+            if not isinstance(raw_pairs, list) or not raw_pairs or len(raw_pairs) > 6:
+                return JSONResponse({"error": "'pairs' must be a list of 1 to 6 [a_id, b_id] pairs"}, status_code=400)
+            pairs = []
+            for item in raw_pairs:
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    return JSONResponse({"error": "Each pair must be [a_id, b_id]"}, status_code=400)
+                try:
+                    pairs.append((int(item[0]), int(item[1])))
+                except (TypeError, ValueError):
+                    return JSONResponse({"error": "Block IDs in 'pairs' must be integers"}, status_code=400)
+        where = str(body.get("where") or "").strip() or None
+        try:
+            top_n = max(1, min(6, int(body.get("top_n", 1))))
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "Invalid 'top_n'"}, status_code=400)
+        try:
+            data = await workers[cid].arun(
+                lambda pl: pl.simulate_signal_removal(pairs=pairs, top_n=top_n, where=where, geometry=True)
+            )
+            data["city"] = cid
+            return JSONResponse(data)
+        except LookupError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def api_cypher(request: Request):
         try:
             body = await request.json()
@@ -271,6 +308,7 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
         Route("/api/coach", api_coach, methods=["POST"]),
         Route("/api/memory", api_memory, methods=["GET", "DELETE"]),
         Route("/api/xray", api_xray, methods=["GET"]),
+        Route("/api/simulate", api_simulate, methods=["POST"]),
         Route("/api/cypher", api_cypher, methods=["POST"]),
         Route("/api/gpx", api_gpx, methods=["POST"]),
         Mount("/", app=StaticFiles(directory=str(_web_dir()), html=True), name="web"),

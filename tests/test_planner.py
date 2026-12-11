@@ -156,7 +156,7 @@ def test_mcp_server_roundtrip(tmp_path):
         assert {t["name"] for t in tools} == {
             "find_place", "find_interval_stretch", "find_hills", "plan_long_run",
             "find_tracks", "plan_session", "export_gpx", "get_runner_profile",
-            "remember_preference", "avoid_place", "save_workout",
+            "remember_preference", "avoid_place", "save_workout", "simulate_signal_removal",
         }
         res = rpc(3, "tools/call", {"name": "plan_session", "arguments": {"where": "parc du mirail", "kind": "hills", "reps": 5}})
         text = res["result"]["content"][0]["text"]

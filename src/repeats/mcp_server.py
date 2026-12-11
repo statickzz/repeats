@@ -74,7 +74,7 @@ TOOLS = [
     {
         "name": "plan_session",
         "description": "Plan a whole session: resolves the place, picks the main part (intervals, hills or long), adds "
-                       "approach, water, toilets, tram stop, classic GPS comparison, and graph evidence.",
+                       "approach, water, toilets, tram stop, shortest-path comparison, and graph evidence.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -158,13 +158,25 @@ TOOLS = [
             "required": ["where", "kind", "length_m", "summary"],
         },
     },
+    {
+        "name": "simulate_signal_removal",
+        "description": "Run a rolled-back Relate transaction simulating removal of 1 to 6 bottleneck traffic lights, "
+                       "returning merged uninterrupted block lengths and newly unlocked continuous [:RUN] routes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "where": {"type": "string", "description": "Optional place or street near a bottleneck light."},
+                "top_n": {"type": "integer", "minimum": 1, "maximum": 6, "default": 1},
+            },
+        },
+    },
 ]
 
 
 def slim(item):
     """Drop internal ids and geometry so an answer stays small."""
     if isinstance(item, dict):
-        return {k: slim(v) for k, v in item.items() if k not in ("ids", "line", "full_line", "profile", "signal_points")}
+        return {k: slim(v) for k, v in item.items() if k not in ("ids", "line", "full_line", "profile", "signal_points", "unlocked_line")}
     if isinstance(item, list):
         return [slim(v) for v in item]
     return item
@@ -310,6 +322,12 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
             kind=args["kind"],
             length_m=int(args["length_m"]),
             summary=args["summary"],
+        )
+    if name == "simulate_signal_removal":
+        return planner.simulate_signal_removal(
+            top_n=int(args.get("top_n", 1)),
+            where=str(args["where"]).strip() if args.get("where") else None,
+            geometry=False,
         )
     raise KeyError(name)
 

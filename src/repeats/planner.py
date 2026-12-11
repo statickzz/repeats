@@ -675,7 +675,7 @@ class Planner:
             rows = self._q(
                 CLASSIC_ROUTE,
                 {"a": ids[0], "b": ids[-1]},
-                title="Classic GPS shortest path baseline via SHORTEST 1 [:SEG]",
+                title="Shortest path baseline via SHORTEST 1 [:SEG]",
             )
             if rows:
                 r = rows[0]
@@ -850,10 +850,12 @@ WITH a, b, l, a.m + b.m AS merged_m, CASE WHEN a.m < b.m THEN a.m ELSE b.m END A
 ORDER BY smaller_m * 2 + merged_m DESC LIMIT 24
 CALL (a, b) {
   MATCH (ja:Junction {block: a.id})-[:SEG]-(mid:Junction {signal: true})-[:SEG]-(jb:Junction {block: b.id})
-  RETURN mid.loc.latitude AS lat, mid.loc.longitude AS lon LIMIT 1
+  OPTIONAL MATCH (mid)-[:ON_STREET]->(st:Street)
+  RETURN mid.loc.latitude AS lat, mid.loc.longitude AS lon,
+         collect(DISTINCT st.name)[0] AS street LIMIT 1
 }
 RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
-       round(merged_m) AS merged_m, l.ways AS ways, lat, lon"""
+       round(merged_m) AS merged_m, l.ways AS ways, lat, lon, street"""
 
         raw_bn = self._q(bottleneck_cypher)
         bottlenecks: list[dict] = []
@@ -869,6 +871,12 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
                 "ORDER BY m LIMIT 1",
                 {"lat": r["lat"], "lon": r["lon"]},
             )
+            street = r.get("street") or None
+            near_place = near[0]["name"] if near else None
+            if street and near_place and street.lower() != near_place.lower():
+                label = f"{street} ({near_place})"
+            else:
+                label = street or near_place or f"Blocks #{int(r['a_id'])} + #{int(r['b_id'])}"
             bottlenecks.append({
                 "rank": len(bottlenecks) + 1,
                 "a_id": int(r["a_id"]),
@@ -879,7 +887,9 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
                 "ways": int(r.get("ways") or 1),
                 "lat": float(r["lat"]),
                 "lon": float(r["lon"]),
-                "near_place": near[0]["name"] if near else None,
+                "street": street,
+                "near_place": near_place,
+                "label": label,
             })
             if len(bottlenecks) >= n_bottlenecks:
                 break
@@ -934,6 +944,421 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
             },
             "cypher": bottleneck_cypher,
             "ms": ms,
+        }
+
+    def _find_bottlenecks_near(self, lat: float, lon: float, limit: int = 3) -> list[tuple[int, int]]:
+        rows = self._q(
+            "WITH point({latitude: $lat, longitude: $lon}) AS c "
+            "MATCH (mid:Junction {signal: true}) WHERE point.distance(mid.loc, c) < 1200 "
+            "WITH c, mid ORDER BY point.distance(mid.loc, c) LIMIT 120 "
+            "MATCH (ja:Junction)-[:SEG]-(mid)-[:SEG]-(jb:Junction) "
+            "WHERE ja.block IS NOT NULL AND jb.block IS NOT NULL AND ja.block < jb.block "
+            "WITH DISTINCT c, ja.block AS a_id, jb.block AS b_id, mid "
+            "MATCH (a:Block {id: a_id})-[:LINK {signal: true}]-(b:Block {id: b_id}) "
+            "WHERE a.m >= 250 AND b.m >= 250 "
+            "RETURN a.id AS a_id, b.id AS b_id, round(a.m + b.m) AS merged_m, "
+            "       round(min(point.distance(mid.loc, c))) AS dist_m "
+            "ORDER BY dist_m ASC, merged_m DESC LIMIT $limit",
+            {"lat": lat, "lon": lon, "limit": limit},
+        )
+        return [(int(r["a_id"]), int(r["b_id"])) for r in rows]
+
+    def simulate_signal_removal(
+        self,
+        pairs: list[tuple[int, int]] | None = None,
+        *,
+        top_n: int = 1,
+        where: str | None = None,
+        geometry: bool = True,
+    ) -> dict:
+        """Simulate removing 1 to 6 bottleneck traffic lights inside a rolled-back Relate transaction.
+
+        The committed city store stays read-only so concurrent readers never hit file locks;
+        the affected blocks and crossing junctions are loaded into an in-memory Relate store
+        where an explicit transaction mutates the crossing, queries merged components and
+        newly unlocked SHORTEST 1 [:RUN] routes, then rolls back and verifies zero writes remain.
+        """
+        t_start = time.perf_counter()
+        norm_pairs: list[tuple[int, int]] = []
+        if pairs:
+            seen: set[tuple[int, int]] = set()
+            for raw_a, raw_b in pairs[:6]:
+                a_id, b_id = int(raw_a), int(raw_b)
+                if a_id == b_id:
+                    continue
+                key = (min(a_id, b_id), max(a_id, b_id))
+                if key not in seen:
+                    seen.add(key)
+                    norm_pairs.append(key)
+        elif where:
+            loc = self.locate(where)
+            norm_pairs = self._find_bottlenecks_near(loc["lat"], loc["lon"], limit=max(1, min(6, int(top_n))))
+        else:
+            count = max(1, min(6, int(top_n)))
+            xray = self.graph_xray(n_blocks=0, n_bottlenecks=count)
+            norm_pairs = [(b["a_id"], b["b_id"]) for b in xray["bottlenecks"]]
+
+        if not norm_pairs:
+            raise ValueError("No matching signal-split block pairs found to simulate.")
+
+        # Validate each requested pair against real (:Block)-[:LINK {signal: true}]-(:Block) edges and load bridge geometry.
+        bridges_by_pair: list[dict] = []
+        valid_pairs: list[tuple[int, int]] = []
+        for a_id, b_id in norm_pairs:
+            link_rows = self._q(
+                "MATCH (a:Block {id: $a})-[l:LINK {signal: true}]-(b:Block {id: $b}) "
+                "RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m LIMIT 1",
+                {"a": a_id, "b": b_id},
+            )
+            if not link_rows:
+                continue
+            br_rows = self._q(
+                "MATCH (ja:Junction {block: $a})-[s1:SEG]-(mid:Junction {signal: true})-[s2:SEG]-(jb:Junction {block: $b}) "
+                "OPTIONAL MATCH (mid)-[:ON_STREET]->(st:Street) "
+                "RETURN ja.id AS ja_id, ja.loc.latitude AS ja_lat, ja.loc.longitude AS ja_lon, "
+                "       mid.id AS mid_id, mid.loc.latitude AS mid_lat, mid.loc.longitude AS mid_lon, "
+                "       jb.id AS jb_id, jb.loc.latitude AS jb_lat, jb.loc.longitude AS jb_lon, "
+                "       s1.len AS len1, s2.len AS len2, collect(DISTINCT st.name)[0] AS street",
+                {"a": a_id, "b": b_id},
+            )
+            if not br_rows:
+                continue
+            lat, lon = float(br_rows[0]["mid_lat"]), float(br_rows[0]["mid_lon"])
+            street = next((r["street"] for r in br_rows if r.get("street")), None)
+            near = self._q(
+                "WITH point({latitude: $lat, longitude: $lon}) AS c "
+                "MATCH (p:Place) WHERE point.distance(p.loc, c) < 1000 "
+                "RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1",
+                {"lat": lat, "lon": lon},
+            )
+            near_place = near[0]["name"] if near else None
+            if street and near_place and street.lower() != near_place.lower():
+                label = f"{street} ({near_place})"
+            else:
+                label = street or near_place or f"Blocks #{a_id} + #{b_id}"
+            valid_pairs.append((a_id, b_id))
+            bridges_by_pair.append({
+                "a_id": a_id,
+                "a_m": int(link_rows[0]["a_m"]),
+                "b_id": b_id,
+                "b_m": int(link_rows[0]["b_m"]),
+                "lat": lat,
+                "lon": lon,
+                "street": street,
+                "near_place": near_place,
+                "label": label,
+                "rows": br_rows,
+            })
+
+        if not valid_pairs:
+            raise ValueError("None of the requested block pairs share an active traffic-light bottleneck.")
+
+        block_ids = sorted({bid for pair in valid_pairs for bid in pair})
+        blocks = self._q(
+            "UNWIND $ids AS bid MATCH (b:Block {id: bid}) RETURN b.id AS id, round(b.m) AS m",
+            {"ids": block_ids},
+        )
+        block_places: dict[int, str] = {}
+        for bid in block_ids:
+            pl = self._q(
+                "MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) "
+                "RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1",
+                {"bid": bid},
+            )
+            block_places[bid] = pl[0]["name"] if pl else f"Block #{bid}"
+
+        # Extract only junctions of the affected blocks within 950 m of each selected bottleneck plus the bridge nodes.
+        jmap: dict[int, dict] = {}
+        for item in bridges_by_pair:
+            a_id, b_id = item["a_id"], item["b_id"]
+            lat, lon = item["lat"], item["lon"]
+            for bid in (a_id, b_id):
+                for r in self._q(
+                    "WITH point({latitude: $lat, longitude: $lon}) AS c "
+                    "MATCH (j:Junction {block: $bid}) WHERE point.distance(j.loc, c) < 950 "
+                    "RETURN j.id AS id, j.loc.latitude AS lat, j.loc.longitude AS lon, "
+                    "       j.block AS block, j.signal AS signal, j.stop AS stop",
+                    {"lat": lat, "lon": lon, "bid": bid},
+                ):
+                    jmap[r["id"]] = r
+            for br in item["rows"]:
+                jmap[br["mid_id"]] = {
+                    "id": br["mid_id"], "lat": br["mid_lat"], "lon": br["mid_lon"],
+                    "block": None, "signal": True, "stop": True,
+                }
+                if br["ja_id"] not in jmap:
+                    jmap[br["ja_id"]] = {
+                        "id": br["ja_id"], "lat": br["ja_lat"], "lon": br["ja_lon"],
+                        "block": a_id, "signal": False, "stop": False,
+                    }
+                if br["jb_id"] not in jmap:
+                    jmap[br["jb_id"]] = {
+                        "id": br["jb_id"], "lat": br["jb_lat"], "lon": br["jb_lon"],
+                        "block": b_id, "signal": False, "stop": False,
+                    }
+
+        jids = list(jmap.keys())
+        jid_set = set(jids)
+        run_edges = [
+            r for r in self._q(
+                "UNWIND $ids AS id MATCH (a:Junction {id: id})-[r:RUN]->(b:Junction) "
+                "RETURN a.id AS a, b.id AS b, r.len AS len",
+                {"ids": jids},
+            )
+            if r["b"] in jid_set
+        ]
+        seg_bridges = []
+        for item in bridges_by_pair:
+            for br in item["rows"]:
+                seg_bridges.append({"a": br["ja_id"], "b": br["mid_id"], "len": br["len1"]})
+                seg_bridges.append({"a": br["mid_id"], "b": br["jb_id"], "len": br["len2"]})
+
+        # Build isolated in-memory Relate store and execute the What-If inside an explicit rolled-back transaction.
+        sim = relate.connect(":memory:")
+        tx_ms = 0.0
+        junctions_cleared = 0
+        run_edges_added = 0
+        link_edges_updated = 0
+        merged_components: list[dict] = []
+        sim_results: list[dict] = []
+        try:
+            sim.execute("CREATE CONSTRAINT sim_j_id FOR (j:Junction) REQUIRE j.id IS UNIQUE")
+            sim.execute("CREATE CONSTRAINT sim_b_id FOR (b:Block) REQUIRE b.id IS UNIQUE")
+            sim.execute("UNWIND $rows AS r CREATE (:Block {id: r.id, m: r.m})", {"rows": blocks})
+            sim.execute(
+                "UNWIND $rows AS r MATCH (a:Block {id: r.a}), (b:Block {id: r.b}) CREATE (a)-[:LINK {signal: true}]->(b)",
+                {"rows": [{"a": a, "b": b} for a, b in valid_pairs]},
+            )
+            sim.execute(
+                "UNWIND $rows AS r CREATE (:Junction {id: r.id, loc: point({latitude: r.lat, longitude: r.lon}), "
+                "block: r.block, signal: r.signal, stop: r.stop})",
+                {"rows": list(jmap.values())},
+            )
+            sim.execute(
+                "UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b}) CREATE (a)-[:RUN {len: r.len}]->(b)",
+                {"rows": run_edges},
+            )
+            sim.execute(
+                "UNWIND $rows AS r MATCH (a:Junction {id: r.a}), (b:Junction {id: r.b}) CREATE (a)-[:SEG {len: r.len}]->(b)",
+                {"rows": seg_bridges},
+            )
+            sim.execute("CREATE INDEX sim_j_blk FOR (j:Junction) ON (j.block)")
+
+            t_tx = time.perf_counter()
+            sim.autocommit = False
+            try:
+                for a_id, b_id in valid_pairs:
+                    lres = sim.execute(
+                        "MATCH (a:Block {id: $a})-[l:LINK {signal: true}]-(b:Block {id: $b}) "
+                        "SET l.signal = false, l.simulated = true "
+                        "CREATE (a)-[:SIM_MERGED]->(b) "
+                        "RETURN count(l) AS flipped",
+                        {"a": a_id, "b": b_id},
+                    ).fetchone()
+                    link_edges_updated += int(lres["flipped"]) if lres else 0
+
+                    bres = sim.execute(
+                        "MATCH (ja:Junction {block: $a})-[s1:SEG]-(mid:Junction {signal: true})-[s2:SEG]-(jb:Junction {block: $b}) "
+                        "WITH DISTINCT mid, ja, jb, s1, s2 "
+                        "SET mid.signal = false, mid.stop = false "
+                        "CREATE (ja)-[:RUN {len: s1.len, simulated: true}]->(mid) "
+                        "CREATE (mid)-[:RUN {len: s2.len, simulated: true}]->(jb) "
+                        "RETURN count(DISTINCT mid) AS mids, count(mid) * 2 AS added",
+                        {"a": a_id, "b": b_id},
+                    ).fetchone()
+                    if bres:
+                        junctions_cleared += int(bres["mids"])
+                        run_edges_added += int(bres["added"])
+
+                comp_rows = [
+                    dict(r) for r in sim.execute(
+                        "UNWIND $ids AS bid "
+                        "MATCH (start:Block {id: bid}) "
+                        "OPTIONAL MATCH (start)-[:SIM_MERGED*0..20]-(reach:Block) "
+                        "WITH start, collect(DISTINCT reach) AS bs "
+                        "RETURN [b IN bs | {id: b.id, m: round(b.m)}] AS members",
+                        {"ids": block_ids},
+                    )
+                ]
+                seen_comps: set[tuple[int, ...]] = set()
+                for crow in comp_rows:
+                    members = sorted(crow["members"], key=lambda m: int(m["id"]))
+                    key = tuple(int(m["id"]) for m in members)
+                    if not key or key in seen_comps:
+                        continue
+                    seen_comps.add(key)
+                    after_m = sum(int(m["m"]) for m in members)
+                    before_max_m = max(int(m["m"]) for m in members)
+                    largest_id = max(members, key=lambda m: int(m["m"]))["id"]
+                    merged_components.append({
+                        "block_ids": list(key),
+                        "block_count": len(key),
+                        "before_max_m": before_max_m,
+                        "after_merged_m": after_m,
+                        "gained_m": after_m - before_max_m,
+                        "label": block_places.get(int(largest_id), f"Block #{int(largest_id)}"),
+                    })
+                merged_components.sort(key=lambda c: c["after_merged_m"], reverse=True)
+
+                for item in bridges_by_pair:
+                    a_id, b_id = item["a_id"], item["b_id"]
+                    ja_id, jb_id = item["rows"][0]["ja_id"], item["rows"][0]["jb_id"]
+                    cand_a = [
+                        r["id"] for r in sim.execute(
+                            "MATCH (ja:Junction {id: $ja}), (fa:Junction {block: $a}) "
+                            "WHERE point.distance(fa.loc, ja.loc) >= 120 AND point.distance(fa.loc, ja.loc) <= 900 "
+                            "RETURN fa.id AS id ORDER BY abs(point.distance(fa.loc, ja.loc) - 520) ASC LIMIT 6",
+                            {"ja": ja_id, "a": a_id},
+                        )
+                    ] or [ja_id]
+                    cand_b = [
+                        r["id"] for r in sim.execute(
+                            "MATCH (jb:Junction {id: $jb}), (fb:Junction {block: $b}) "
+                            "WHERE point.distance(fb.loc, jb.loc) >= 120 AND point.distance(fb.loc, jb.loc) <= 900 "
+                            "RETURN fb.id AS id ORDER BY abs(point.distance(fb.loc, jb.loc) - 520) ASC LIMIT 6",
+                            {"jb": jb_id, "b": b_id},
+                        )
+                    ] or [jb_id]
+                    unlocked = None
+                    for fa_id in cand_a:
+                        for fb_id in cand_b:
+                            row = sim.execute(
+                                "MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) "
+                                "OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN]-+(fb) "
+                                "RETURN CASE WHEN p IS NULL THEN null ELSE length(p) END AS hops, "
+                                "       CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS metres, "
+                                "       CASE WHEN p IS NULL THEN null ELSE size([n IN nodes(p) WHERE n.signal]) END AS signals, "
+                                "       CASE WHEN p IS NULL THEN [] ELSE [n IN nodes(p) | [n.loc.latitude, n.loc.longitude]] END AS line",
+                                {"fa": fa_id, "fb": fb_id},
+                            ).fetchone()
+                            if row and row["hops"] is not None:
+                                unlocked = {
+                                    "fa_id": fa_id,
+                                    "fb_id": fb_id,
+                                    "hops": int(row["hops"]),
+                                    "metres": int(row["metres"]),
+                                    "signals": int(row["signals"]),
+                                    "line": row["line"] if geometry else [],
+                                }
+                                break
+                        if unlocked:
+                            break
+                    sim_results.append({"item": item, "unlocked": unlocked})
+            finally:
+                sim.rollback()
+                sim.autocommit = True
+            tx_ms = round((time.perf_counter() - t_tx) * 1000, 1)
+
+            rem_run = int(sim.execute("MATCH ()-[r:RUN {simulated: true}]-() RETURN count(r) AS c").fetchone()["c"])
+            rem_merge = int(sim.execute("MATCH ()-[r:SIM_MERGED]-() RETURN count(r) AS c").fetchone()["c"])
+            remaining_after_rollback = rem_run + rem_merge
+        finally:
+            sim.close()
+
+        # Measure real BEFORE baselines on the untouched read-only city store for every unlocked pair.
+        signals_removed: list[dict] = []
+        for entry in sim_results:
+            item = entry["item"]
+            u = entry["unlocked"]
+            before_nonstop_m = None
+            before_detour_m = None
+            before_shortest_m = None
+            before_shortest_signals = None
+            detour_saved_m = 0
+            if u:
+                b_run = self._q(
+                    "MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) "
+                    "OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN]-+(fb) "
+                    "RETURN CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS m",
+                    {"fa": u["fa_id"], "fb": u["fb_id"]},
+                )
+                if b_run and b_run[0]["m"] is not None:
+                    before_nonstop_m = int(b_run[0]["m"])
+                b_rc = self._q(
+                    "MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) "
+                    "OPTIONAL MATCH p = SHORTEST 1 (fa)-[:RUN|CROSS]-+(fb) "
+                    "RETURN CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS m",
+                    {"fa": u["fa_id"], "fb": u["fb_id"]},
+                )
+                if b_rc and b_rc[0]["m"] is not None:
+                    before_detour_m = int(b_rc[0]["m"])
+                    detour_saved_m = max(0, before_detour_m - u["metres"])
+                b_seg = self._q(
+                    "MATCH (fa:Junction {id: $fa}), (fb:Junction {id: $fb}) "
+                    "OPTIONAL MATCH p = SHORTEST 1 (fa)-[:SEG]-+(fb) "
+                    "RETURN CASE WHEN p IS NULL THEN null ELSE round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) END AS m, "
+                    "       CASE WHEN p IS NULL THEN null ELSE size([n IN nodes(p) WHERE n.signal]) END AS sigs",
+                    {"fa": u["fa_id"], "fb": u["fb_id"]},
+                )
+                if b_seg and b_seg[0]["m"] is not None:
+                    before_shortest_m = int(b_seg[0]["m"])
+                    before_shortest_signals = int(b_seg[0]["sigs"])
+
+            rec = {
+                "a_id": item["a_id"],
+                "a_m": item["a_m"],
+                "b_id": item["b_id"],
+                "b_m": item["b_m"],
+                "lat": item["lat"],
+                "lon": item["lon"],
+                "street": item["street"],
+                "near_place": item["near_place"],
+                "label": item["label"],
+                "before_nonstop_m": before_nonstop_m,
+                "after_nonstop_m": u["metres"] if u else None,
+                "after_hops": u["hops"] if u else None,
+                "after_signals": u["signals"] if u else None,
+                "before_detour_m": before_detour_m,
+                "detour_saved_m": detour_saved_m,
+                "before_shortest_m": before_shortest_m,
+                "before_shortest_signals": before_shortest_signals,
+            }
+            if geometry:
+                rec["unlocked_line"] = u["line"] if u else []
+            signals_removed.append(rec)
+
+        largest_before_m = max((c["before_max_m"] for c in merged_components), default=0)
+        largest_after_m = max((c["after_merged_m"] for c in merged_components), default=0)
+        total_gained_m = sum(c["gained_m"] for c in merged_components)
+        blocks_merged = sum(c["block_count"] for c in merged_components)
+        total_ms = round((time.perf_counter() - t_start) * 1000, 1)
+
+        first_a, first_b = valid_pairs[0]
+        tx_cypher = (
+            f"// Executed inside an explicit Relate {relate.__version__} transaction (rolled back after query)\n"
+            f"MATCH (a:Block {{id: {first_a}}})-[l:LINK {{signal: true}}]-(b:Block {{id: {first_b}}})\n"
+            "SET l.signal = false, l.simulated = true\n"
+            "CREATE (a)-[:SIM_MERGED]->(b);\n"
+            f"MATCH (ja:Junction {{block: {first_a}}})-[s1:SEG]-(mid:Junction {{signal: true}})-[s2:SEG]-(jb:Junction {{block: {first_b}}})\n"
+            "SET mid.signal = false, mid.stop = false\n"
+            "CREATE (ja)-[:RUN {len: s1.len, simulated: true}]->(mid)-[:RUN {len: s2.len, simulated: true}]->(jb);\n"
+            "MATCH p = SHORTEST 1 (fa:Junction)-[:RUN]-+(fb:Junction)\n"
+            "RETURN length(p) AS hops, round(reduce(s = 0.0, r IN relationships(p) | s + r.len)) AS metres;\n"
+            "// ROLLBACK -> verified 0 simulated edges remain"
+        )
+
+        return {
+            "signals_removed": signals_removed,
+            "merged_components": merged_components,
+            "summary": {
+                "signals_simulated": len(signals_removed),
+                "blocks_merged": blocks_merged,
+                "largest_before_m": largest_before_m,
+                "largest_after_m": largest_after_m,
+                "total_gained_m": total_gained_m,
+                "routes_unlocked": sum(1 for s in signals_removed if s["after_nonstop_m"] is not None),
+            },
+            "transaction": {
+                "engine": f"Relate {relate.__version__} explicit transaction (rollback)",
+                "junctions_cleared": junctions_cleared,
+                "run_edges_added": run_edges_added,
+                "link_edges_updated": link_edges_updated,
+                "rolled_back": True,
+                "remaining_simulated_edges": remaining_after_rollback,
+                "tx_ms": tx_ms,
+                "total_ms": total_ms,
+                "cypher": tx_cypher,
+            },
         }
 
 

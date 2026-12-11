@@ -243,11 +243,26 @@ def main() -> None:
             assert page.evaluate("browserChatContents.length") == hist_len_ok, "browserChatContents was not rolled back on Gemini error"
             print("Mocked browser Gemini tool loop + thought filter + error rollback OK")
 
-            # 11. Graph X-Ray (car-free blocks + signal bottlenecks) & Live Read-Only Relate WASM Cypher Console
+            # 11. Graph X-Ray, Relate WASM 1.6.0 What-If Transaction (begin -> rollback), & Live Cypher Console
             page.click("#xray-btn")
             page.wait_for_selector("#xray-panel.open .xray-item", timeout=15000)
             bn_count = page.locator("#xray-list .xray-item").count()
             assert bn_count >= 1, "Graph X-Ray did not render signal bottlenecks in browser WASM"
+
+            # Run transactional What-If simulation in-tab via db.begin() ... db.rollback()
+            page.click("#xray-sim-btn")
+            page.wait_for_selector("#xray-sim-box.open .sim-badge", timeout=15000)
+            sim_txt = page.locator("#xray-sim-box").inner_text()
+            assert "Rolled back (0 left)" in sim_txt, f"WASM What-If rollback proof missing: {sim_txt}"
+            assert "nonstop (0 signals)" in sim_txt, f"WASM What-If did not unlock nonstop route: {sim_txt}"
+
+            # Verify rollback live inside the Cypher console (remaining_simulated_edges === 0)
+            page.click("#sim-verify-cypher")
+            page.wait_for_selector("#cypher-backdrop.open .cypher-table tbody tr", timeout=15000)
+            rem_val = page.locator("#cypher-results .cypher-table tbody tr td").first.inner_text().strip()
+            assert rem_val == "0", f"Expected 0 remaining simulated edges after WASM rollback, got {rem_val!r}"
+            page.click("#close-cypher")
+
             page.click("#xray-open-cypher")
             page.wait_for_selector("#cypher-backdrop.open .cypher-table tr", timeout=15000)
             city_rows = page.locator("#cypher-results .cypher-table tbody tr").count()
@@ -267,7 +282,7 @@ def main() -> None:
             assert "not allowed" in page.locator("#cypher-err").inner_text().lower()
             page.click("#close-cypher")
             page.click("#xray-close")
-            print(f"Browser WASM Graph X-Ray ({bn_count} bottlenecks) + Live Cypher Console (city + OPFS memory + RO guard) OK")
+            print(f"Browser WASM Graph X-Ray ({bn_count} bottlenecks) + What-If TX rollback + Live Cypher Console OK")
 
             assert not bad_http, f"Unexpected HTTP >= 400 responses: {bad_http}"
             assert not errors, f"Browser console/page errors: {errors}"
