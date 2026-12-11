@@ -488,8 +488,8 @@ async function boot(zone = 'paris', memorySnapshot = null) {
         blockAgg.set(ja.block, agg);
       }
       agg.m += r.len;
-      if (r.tier === 0) agg.carfree_m += r.len;
-      if (r.lit === 1) agg.lit_m += r.len;
+      if (r.tier === 1) agg.carfree_m += r.len;
+      if (r.lit === 'yes') agg.lit_m += r.len;
       agg.latSum += ja.lat;
       agg.lonSum += ja.lon;
       agg.cnt += 1;
