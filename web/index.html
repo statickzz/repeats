@@ -1324,7 +1324,7 @@
       <span class="leg-item"><span class="leg-line" style="background:#0f766e"></span>Workout</span>
       <span class="leg-item"><span class="leg-line" style="background:#0369a1;border-top:2px dashed #0369a1;height:0"></span>Approach</span>
       <span id="leg-classic" class="leg-item"><span class="leg-line" style="background:#b91c1c;border-top:2px dashed #b91c1c;height:0"></span>Shortest path</span>
-      <span id="leg-sim" class="leg-item" style="display:none"><span class="leg-line" style="background:#6d28d9"></span>Unlocked route (What-If)</span>
+      <span id="leg-sim" class="leg-item" style="display:none"><span class="leg-line" style="background:#6d28d9"></span>Nonstop route (What-If)</span>
       <span class="leg-item"><span style="width:9px;height:9px;border-radius:50%;background:#b91c1c;display:inline-block"></span>Avoided signal</span>
     </div>
   </div>
@@ -1496,8 +1496,8 @@ const BROWSER_GEMINI_TOOLS = [{
       },
     },
     {
-      name: 'simulate_signal_removal',
-      description: 'Run a rolled-back Relate transaction simulating removal of 1 to 6 bottleneck traffic lights to show merged uninterrupted blocks and unlocked continuous [:RUN] routes.',
+      name: 'simulate_nonstop_crossing',
+      description: 'Simulate a nonstop crossing (footbridge, underpass, or car-free street) at 1 to 6 bottleneck traffic lights inside a rolled-back Relate transaction. A plain crossing still stops runners once its light is gone. Returns the merged uninterrupted areas and the new nonstop [:RUN] routes.',
       parameters: {
         type: 'OBJECT',
         properties: { top_n: { type: 'INTEGER' } },
@@ -3052,7 +3052,7 @@ function updateSimButtonState() {
   if (!btn) return;
   const n = selectedBnKeys.size;
   btn.disabled = n === 0;
-  btn.textContent = n > 0 ? `Simulate What-If (${n})` : 'Select a signal';
+  btn.textContent = n > 0 ? `Simulate nonstop crossing${n === 1 ? '' : 's'} (${n})` : 'Select a light';
 }
 
 function renderSimulationResult(sim, openPanel = false) {
@@ -3071,13 +3071,13 @@ function renderSimulationResult(sim, openPanel = false) {
   (sim.signals_removed || []).forEach((s, idx) => {
     simPairs.add(`${Math.min(s.a_id, s.b_id)}:${Math.max(s.a_id, s.b_id)}`);
     if (s.unlocked_line && s.unlocked_line.length >= 2) {
-      const detourNote = s.detour_saved_m > 0 ? `<br>Saves <b>${s.detour_saved_m} m</b> signal-free detour` : '';
+      const detourNote = s.detour_saved_m > 0 ? `<br>Light-free detour today: <b>+${s.detour_saved_m} m</b> (path with the fewest segments)` : '';
       L.polyline(s.unlocked_line, { color: '#6d28d9', weight: 5, opacity: 0.92 })
         .bindPopup(
-          `<b>Unlocked nonstop [:RUN] route</b><br>` +
+          `<b>Nonstop [:RUN] route (What-If)</b><br>` +
           `${esc(s.label || s.near_place || '')}<br>` +
-          `Before: <b>Blocked</b> (no nonstop route)<br>` +
-          `After (What-If): <b>${s.after_nonstop_m} m</b> · ${s.after_hops} hops · 0 signals${detourNote}`
+          `Today: no nonstop route across this light<br>` +
+          `With a nonstop crossing: <b>${s.after_nonstop_m} m</b> · ${s.after_hops} hops · 0 signals${detourNote}`
         )
         .addTo(simLayer);
       s.unlocked_line.forEach((pt) => bounds.push(pt));
@@ -3085,7 +3085,7 @@ function renderSimulationResult(sim, openPanel = false) {
     if (s.lat != null && s.lon != null) {
       const icon = L.divIcon({ className: '', html: `<div class="bn-pin sim">${idx + 1}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
       L.marker([s.lat, s.lon], { icon })
-        .bindPopup(`<b>Simulated signal removed</b><br>${esc(s.label || s.near_place || '')}<br>Merged blocks #${s.a_id} + #${s.b_id} inside rolled-back Relate TX`)
+        .bindPopup(`<b>Simulated nonstop crossing</b><br>${esc(s.label || s.near_place || '')}<br>Joins blocks #${s.a_id} and #${s.b_id} inside a rolled-back Relate transaction`)
         .addTo(simLayer);
       bounds.push([s.lat, s.lon]);
     }
@@ -3100,24 +3100,25 @@ function renderSimulationResult(sim, openPanel = false) {
   const tx = sim.transaction || {};
   const comps = sim.merged_components || [];
   const compHtml = comps.map((c) =>
-    `<b>${esc(c.label)}</b>: ${c.block_count} blocks merged -> <b>${(c.after_merged_m / 1000).toFixed(1)} km</b> (+${(c.gained_m / 1000).toFixed(1)} km)`
+    `<b>${esc(c.label)}</b>: ${c.block_count} blocks merged into <b>${(c.after_merged_m / 1000).toFixed(1)} km</b> (+${(c.gained_m / 1000).toFixed(1)} km)`
   ).join('<br>');
   const routesHtml = (sim.signals_removed || []).map((s) => {
-    const beforeTxt = s.before_nonstop_m == null ? 'Blocked' : `${s.before_nonstop_m} m`;
-    const afterTxt = s.after_nonstop_m != null ? `<b>${s.after_nonstop_m} m</b> nonstop (0 signals)` : 'No route in slice';
-    const extra = s.detour_saved_m > 0 ? ` · saves ${s.detour_saved_m} m detour` : (s.before_shortest_signals > 0 ? ` · removes ${s.before_shortest_signals} light(s) on shortest path` : '');
-    return `<div class="sim-route-row"><b>${esc(s.label || s.near_place || `Blocks #${s.a_id}/#${s.b_id}`)}</b><br>[:RUN] ${beforeTxt} -> ${afterTxt}${extra}</div>`;
+    const beforeTxt = s.before_nonstop_m == null ? 'none today' : `${s.before_nonstop_m} m today`;
+    const afterTxt = s.after_nonstop_m != null ? `<b>${s.after_nonstop_m} m</b> with the crossing` : 'none found in this zone';
+    const extra = s.detour_saved_m > 0 ? ` · light-free detour today +${s.detour_saved_m} m` : (s.before_shortest_signals > 0 ? ` · ${s.before_shortest_signals} light(s) on the shortest path today` : '');
+    return `<div class="sim-route-row"><b>${esc(s.label || s.near_place || `Blocks #${s.a_id}/#${s.b_id}`)}</b><br>Nonstop route: ${afterTxt} (${beforeTxt})${extra}</div>`;
   }).join('');
 
   const box = $('xray-sim-box');
   box.innerHTML = `
     <div class="sim-head">
-      <span class="sim-title">What-If Simulation (${sum.signals_simulated || 0} light${sum.signals_simulated === 1 ? '' : 's'})</span>
+      <span class="sim-title">What-If: nonstop crossing${sum.signals_simulated === 1 ? '' : 's'} at ${sum.signals_simulated || 0} light${sum.signals_simulated === 1 ? '' : 's'}</span>
       <span class="sim-badge">Rolled back (${tx.remaining_simulated_edges ?? 0} left)</span>
     </div>
-    <div class="sim-kpi">${compHtml || `Largest network: ${(sum.largest_before_m / 1000).toFixed(1)} km -> <b>${(sum.largest_after_m / 1000).toFixed(1)} km</b>`}</div>
+    <div class="sim-meta">As if a footbridge, an underpass, or a car-free street replaced each selected light.</div>
+    <div class="sim-kpi">${compHtml || `Largest network: ${(sum.largest_before_m / 1000).toFixed(1)} km to <b>${(sum.largest_after_m / 1000).toFixed(1)} km</b>`}</div>
     <div class="sim-routes">${routesHtml}</div>
-    <div class="sim-meta">${esc(tx.engine || 'Relate TX')} · ${tx.run_edges_added || 0} [:RUN] edges mutated · ${Number(tx.tx_ms || 0).toFixed(1)} ms</div>
+    <div class="sim-meta">${esc(tx.engine || 'Relate TX')} · ${tx.run_edges_added || 0} temporary [:RUN] relationships · ${Number(tx.tx_ms || 0).toFixed(1)} ms</div>
     <div class="sim-actions">
       <button type="button" class="pill-btn" id="sim-verify-cypher" style="font-size:10.5px;padding:3px 8px">Verify rollback in Cypher</button>
       <button type="button" class="pill-btn" id="sim-reset-btn" style="font-size:10.5px;padding:3px 8px">Reset</button>
@@ -3143,8 +3144,8 @@ async function runWhatIfSimulation() {
   const btn = $('xray-sim-btn');
   const box = $('xray-sim-box');
   btn.disabled = true;
-  btn.textContent = 'Running Relate TX...';
-  box.innerHTML = '<div class="sim-meta" style="margin:0">Mutating graph inside explicit Relate transaction and rolling back...</div>';
+  btn.textContent = 'Running in Relate...';
+  box.innerHTML = '<div class="sim-meta" style="margin:0">Simulating inside a Relate transaction, then rolling back...</div>';
   box.classList.add('open');
   try {
     let data;

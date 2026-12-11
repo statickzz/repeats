@@ -32,7 +32,7 @@ Route planners draw a route from A to B. A runner following a training plan asks
 - **Intervals** need a flat, continuous stretch free of traffic lights and road crossings. For example, `4x4 min at 4:15/km` needs about 941 m, and on the Champ de Mars repeats finds a 953 m stretch with an elevation range of 1.3 m.
 - **Hill repeats** need a steady climb of 150 to 400 m with nothing to stop for. A quantified path pattern keeps every hop at a grade of 3% or more, and in the Parc des Buttes-Chaumont it finds 289 m at 11.2%.
 - **Long runs** should avoid traffic lights. From Jardin du Luxembourg, repeats finds a 5.2 km route, run out and back for 10.5 km, with no traffic light on it in OpenStreetMap, and the nearest light in the City of Paris inventory stands more than 25 m from each of its 28 road crossings. The shortest path to the same turnaround point crosses 8 mapped lights, at three intersections that the city also lists as signalised ([official check](#check-against-official-traffic-light-data)). In the local app, the warm-up from the runner's position to the start follows the shortest path and can cross lights.
-- **Graph X-Ray and What-If simulation** show the connected areas of uninterrupted segments, grouped at build time into `(:Block)` nodes, and find the traffic lights between them with a live Cypher query over `(:Block)-[:LINK {signal: true}]-(:Block)`. Selecting 1 to 6 lights runs a What-If simulation inside an explicit Relate 1.6.0 transaction: it removes the selected signal(s) temporarily, bridges `[:RUN]` across the crossing, recomputes compounded merged networks and newly unlocked `SHORTEST 1 [:RUN]` routes, rolls the transaction back, and checks that 0 simulated edges remain ([For cities](#for-cities)).
+- **Graph X-Ray and What-If simulation** show the connected areas of uninterrupted segments, grouped at build time into `(:Block)` nodes, and find the traffic lights between them with a live Cypher query over `(:Block)-[:LINK {signal: true}]-(:Block)`. Selecting 1 to 6 of these lights simulates a nonstop crossing at each one, such as a footbridge or an underpass. Inside an explicit Relate 1.6.0 transaction, the simulation clears the stop, links the two areas with temporary `[:RUN]` relationships, and measures the merged areas and the new nonstop `SHORTEST 1 [:RUN]` routes. It then rolls back and checks that 0 simulated relationships remain ([For cities](#for-cities)).
 - **The Cypher console** runs read-only Cypher against the active city graph or the runner memory graph (`runner_memory.rl` locally, `opfs://repeats-memory` in the browser), with preset queries.
 - **The proof panel** under each answer lists the graph hops behind it, the agent's tool calls, and every Cypher query with its time in milliseconds.
 - **The coach** reads requests in English or French (fractionné, côtes, sortie longue) and tolerates typos in place names, and the local app switches between Paris and Bordeaux from the request alone. Without an API key, a rule-based parser handles these requests.
@@ -104,7 +104,7 @@ Example MCP configuration for Claude Desktop, Cursor, or Claude Code:
 }
 ```
 
-The server exposes 12 tools: `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`, `simulate_signal_removal`.
+The server exposes 12 tools: `find_place`, `find_interval_stretch`, `find_hills`, `plan_long_run`, `find_tracks`, `plan_session`, `export_gpx`, `get_runner_profile`, `remember_preference`, `avoid_place`, `save_workout`, `simulate_nonstop_crossing`.
 
 Each tool wraps a fixed, bounded Cypher query and answers in a few kilobytes and under a second. Relate's built-in MCP server exposes generic `read_cypher` and `get_schema` tools. In our test, an open query through `read_cypher` returned 100,000 rows (1.6 MB of text) with no time limit, and Relate's `--safe` mode refuses such reads unless they carry a `LIMIT`.
 
@@ -146,7 +146,7 @@ python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly 
 
 ## For cities
 
-Graph X-Ray also shows a city which traffic lights split its longest uninterrupted areas for walking and running. Each row below is one light and the two areas it separates. A footbridge, an underpass, or pedestrian priority at that crossing would join them into the length in the last column.
+Graph X-Ray also shows a city which traffic lights split its longest uninterrupted areas for walking and running. Each row below is one light and the two areas it separates. A footbridge, an underpass, or a car-free street at that crossing would join them into the length in the last column.
 
 | City | Traffic light | Larger area | Smaller area | Joined |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ Graph X-Ray also shows a city which traffic lights split its longest uninterrupt
 
 These figures come from the OpenStreetMap data in the graph, and the official inventories of the City of Paris and Bordeaux Métropole list a traffic light within 25 m of each of these crossings ([official check](#check-against-official-traffic-light-data)). They show where one crossing matters most for people on foot, as a starting point for a city or a local association.
 
-In the app (and through the coach or the `simulate_signal_removal` MCP tool), selecting 1 to 6 crossings in Graph X-Ray tests the change live inside a rolled-back Relate 1.6.0 transaction. For example, selecting both Rue de Crimée and Allée du Zénith in Paris merges three blocks into a single 40.7 km uninterrupted network (+4.9 km) and unlocks continuous `[:RUN]` stretches of 1,111 m and 1,044 m with 0 signals (saving 223 m and 786 m of detour compared with the current `[:RUN|CROSS]` detours), then rolls back in about 13 ms with 0 simulated edges left in the graph.
+Graph X-Ray tests such a change live. Removing a traffic light alone would leave a plain crossing, which the graph still counts as a stop, so the What-If simulation models a crossing that runners pass without stopping. Select 1 to 6 lights in Graph X-Ray, or ask the coach or the `simulate_nonstop_crossing` MCP tool, and the simulation runs inside a Relate 1.6.0 transaction that it then rolls back. In Paris, nonstop crossings at Rue de Crimée and Allée du Zénith would merge three areas into a single 40.7 km uninterrupted network (+4.9 km) and open nonstop routes of 1,111 m and 1,044 m across them. Today's light-free detours between the same points are 223 m and 786 m longer, measured on the paths with the fewest segments that `SHORTEST 1` returns. The transaction takes 10 to 15 ms and leaves 0 simulated relationships in the graph.
 
 ## Build another city
 

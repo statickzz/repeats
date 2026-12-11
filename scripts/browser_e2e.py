@@ -254,7 +254,7 @@ def main() -> None:
             page.wait_for_selector("#xray-sim-box.open .sim-badge", timeout=15000)
             sim_txt = page.locator("#xray-sim-box").inner_text()
             assert "Rolled back (0 left)" in sim_txt, f"WASM What-If rollback proof missing: {sim_txt}"
-            assert "nonstop (0 signals)" in sim_txt, f"WASM What-If did not unlock nonstop route: {sim_txt}"
+            assert "with the crossing" in sim_txt, f"WASM What-If did not unlock nonstop route: {sim_txt}"
 
             # Verify rollback live inside the Cypher console (remaining_simulated_edges === 0)
             page.click("#sim-verify-cypher")

@@ -159,9 +159,10 @@ TOOLS = [
         },
     },
     {
-        "name": "simulate_signal_removal",
-        "description": "Run a rolled-back Relate transaction simulating removal of 1 to 6 bottleneck traffic lights, "
-                       "returning merged uninterrupted block lengths and newly unlocked continuous [:RUN] routes.",
+        "name": "simulate_nonstop_crossing",
+        "description": "Simulate a nonstop crossing (footbridge, underpass, or car-free street) at 1 to 6 bottleneck "
+                       "traffic lights inside a rolled-back Relate transaction. A plain crossing still stops runners once "
+                       "its light is gone. Returns the merged uninterrupted areas and the new nonstop [:RUN] routes.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -323,8 +324,8 @@ def run_tool(planner: Planner, name: str, args: dict, memory: RunnerMemory | Non
             length_m=int(args["length_m"]),
             summary=args["summary"],
         )
-    if name == "simulate_signal_removal":
-        return planner.simulate_signal_removal(
+    if name == "simulate_nonstop_crossing":
+        return planner.simulate_nonstop_crossing(
             top_n=int(args.get("top_n", 1)),
             where=str(args["where"]).strip() if args.get("where") else None,
             geometry=False,

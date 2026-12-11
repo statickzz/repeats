@@ -963,7 +963,7 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
         )
         return [(int(r["a_id"]), int(r["b_id"])) for r in rows]
 
-    def simulate_signal_removal(
+    def simulate_nonstop_crossing(
         self,
         pairs: list[tuple[int, int]] | None = None,
         *,
@@ -971,7 +971,10 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
         where: str | None = None,
         geometry: bool = True,
     ) -> dict:
-        """Simulate removing 1 to 6 bottleneck traffic lights inside a rolled-back Relate transaction.
+        """Simulate a nonstop crossing at 1 to 6 bottleneck traffic lights inside a rolled-back Relate transaction.
+
+        Removing a light alone would leave a plain crossing, which the graph still counts as a stop,
+        so the simulation clears the stop itself, as a footbridge, an underpass or a car-free street would.
 
         The committed city store stays read-only so concurrent readers never hit file locks;
         the affected blocks and crossing junctions are loaded into an in-memory Relate store
@@ -1065,6 +1068,13 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
                 "RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1",
                 {"bid": bid},
             )
+            if not pl:
+                pl = self._q(
+                    "MATCH (b:Block {id: $bid}) WITH b.loc AS c "
+                    "MATCH (p:Place) WHERE point.distance(p.loc, c) < 1500 "
+                    "RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1",
+                    {"bid": bid},
+                )
             block_places[bid] = pl[0]["name"] if pl else f"Block #{bid}"
 
         # Extract only junctions of the affected blocks within 950 m of each selected bottleneck plus the bridge nodes.

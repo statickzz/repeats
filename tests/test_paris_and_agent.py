@@ -127,7 +127,7 @@ def test_adk_toolset_wiring_and_no_env_mutation(tmp_path):
         assert set(tools) == {
             "get_runner_profile", "remember_preference", "avoid_place",
             "find_place", "find_tracks", "plan_session", "save_workout",
-            "simulate_signal_removal",
+            "simulate_nonstop_crossing",
         }
         assert tools["remember_preference"]("surface", "soft")["stored"] is True
         assert tools["get_runner_profile"]()["preferences"]["surface"] == "soft"
@@ -454,21 +454,24 @@ def test_transactional_what_if_simulation_and_rollback_immutability(tmp_path, mo
     assert client.post("/api/simulate", json={"city": "paris", "pairs": [[999999, 888888]]}).status_code == 400
 
     # 4. Local coach handles natural-language what-if prompt and attaches simulation payload
-    res_coach = client.post("/api/coach", json={
-        "city": "paris",
-        "prompt": "What if Paris removes the traffic light at Rue de Crimee?",
-    })
-    assert res_coach.status_code == 200
-    cbody = res_coach.json()
-    assert cbody.get("simulation") is not None
-    assert cbody["simulation"]["transaction"]["rolled_back"] is True
-    assert cbody["simulation"]["transaction"]["remaining_simulated_edges"] == 0
+    for prompt in (
+        "What if runners could cross at Rue de Crimee without stopping?",
+        "What if Paris removes the traffic light at Rue de Crimee?",
+    ):
+        res_coach = client.post("/api/coach", json={"city": "paris", "prompt": prompt})
+        assert res_coach.status_code == 200
+        cbody = res_coach.json()
+        assert cbody.get("simulation") is not None
+        assert cbody["simulation"]["signals_removed"][0]["label"].startswith("Rue de Crim")
+        assert cbody["simulation"]["transaction"]["rolled_back"] is True
+        assert cbody["simulation"]["transaction"]["remaining_simulated_edges"] == 0
+        assert "plain crossing" in cbody["answer"]
 
-    # 5. MCP tool exposes compact simulate_signal_removal without geometry bloat
-    assert any(t["name"] == "simulate_signal_removal" for t in TOOLS)
+    # 5. MCP tool exposes compact simulate_nonstop_crossing without geometry bloat
+    assert any(t["name"] == "simulate_nonstop_crossing" for t in TOOLS)
     pl = Planner(PARIS_STORE)
     try:
-        mcp_out = slim(run_tool(pl, "simulate_signal_removal", {"top_n": 2}))
+        mcp_out = slim(run_tool(pl, "simulate_nonstop_crossing", {"top_n": 2}))
         encoded = json.dumps(mcp_out)
         assert len(encoded) < 4096
         assert "unlocked_line" not in encoded

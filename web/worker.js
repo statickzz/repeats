@@ -1010,8 +1010,8 @@ function handleToolCall(name, args = {}) {
     };
     return { result: compact, plan: plan.error ? null : plan };
   }
-  if (name === 'simulate_signal_removal') {
-    const sim = simulateSignalRemoval(null, Number(args.top_n || 1));
+  if (name === 'simulate_nonstop_crossing') {
+    const sim = simulateNonstopCrossing(null, Number(args.top_n || 1));
     const compact = {
       summary: sim.summary,
       merged_components: sim.merged_components,
@@ -1139,7 +1139,7 @@ RETURN a.id AS a_id, round(a.m) AS a_m, b.id AS b_id, round(b.m) AS b_m,
   };
 }
 
-function simulateSignalRemoval(rawPairs = null, topN = 1) {
+function simulateNonstopCrossing(rawPairs = null, topN = 1) {
   const tStart = performance.now();
   let pairs = [];
   if (Array.isArray(rawPairs) && rawPairs.length) {
@@ -1199,7 +1199,16 @@ function simulateSignalRemoval(rawPairs = null, topN = 1) {
   const blockIds = [...new Set(items.flatMap((it) => [it.a_id, it.b_id]))].sort((x, y) => x - y);
   const blockPlaces = new Map();
   for (const bid of blockIds) {
-    const pl = run('MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1', { bid }).rows;
+    let pl = run('MATCH (j:Junction {block: $bid})-[:IN_PLACE]->(p:Place) RETURN p.name AS name, count(j) AS n ORDER BY n DESC LIMIT 1', { bid }).rows;
+    if (!pl.length) {
+      const bl = run('MATCH (b:Block {id: $bid}) RETURN b.loc.latitude AS lat, b.loc.longitude AS lon', { bid }).rows[0];
+      if (bl) {
+        pl = run(
+          'WITH point({latitude: $lat, longitude: $lon}) AS c MATCH (p:Place) WHERE point.distance(p.loc, c) < 1500 RETURN p.name AS name, round(point.distance(p.loc, c)) AS m ORDER BY m LIMIT 1',
+          { lat: bl.lat, lon: bl.lon },
+        ).rows;
+      }
+    }
     blockPlaces.set(bid, pl[0] ? pl[0].name : `Block #${bid}`);
   }
 
@@ -1222,6 +1231,7 @@ function simulateSignalRemoval(rawPairs = null, topN = 1) {
       ).rows[0];
       linkEdgesUpdated += Number((lres && lres.flipped) || 0);
 
+      // A plain crossing still counts as a stop, so a nonstop crossing (footbridge, underpass) clears the stop too.
       const bres = run(
         'MATCH (ja:Junction {id: $ja}), (mid:Junction {id: $mid}), (jb:Junction {id: $jb}) ' +
         'SET mid.signal = false, mid.stop = false ' +
@@ -1426,7 +1436,7 @@ onmessage = (e) => {
   }
   if (msg.cmd === 'simulate') {
     try {
-      postMessage({ type: 'simulate_result', reqId: msg.reqId, data: simulateSignalRemoval(msg.pairs || null, msg.top_n || 1) });
+      postMessage({ type: 'simulate_result', reqId: msg.reqId, data: simulateNonstopCrossing(msg.pairs || null, msg.top_n || 1) });
     } catch (err) {
       if (isWasmTrap(err)) {
         postMessage({ type: 'fatal', error: `Relate WASM trap: ${err.message || err}. Reload the page to reset.` });

@@ -236,7 +236,7 @@ def create_app(store: str, memory_store: str | None = None) -> Starlette:
             return JSONResponse({"error": "Invalid 'top_n'"}, status_code=400)
         try:
             data = await workers[cid].arun(
-                lambda pl: pl.simulate_signal_removal(pairs=pairs, top_n=top_n, where=where, geometry=True)
+                lambda pl: pl.simulate_nonstop_crossing(pairs=pairs, top_n=top_n, where=where, geometry=True)
             )
             data["city"] = cid
             return JSONResponse(data)
