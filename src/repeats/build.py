@@ -3,7 +3,7 @@
 Usage: python -m repeats.build <extract.osm.pbf> <store.rl> <cache_dir> [S W N E]
 
 The store is written next to its final path, then copied with `relate clone`, which
-shrinks it about five times (91 MB to 18 MB for Bordeaux). Set RELATE_BIN to the relate
+shrinks it about five times (88 MB to 18 MB for Bordeaux). Set RELATE_BIN to the relate
 command-line binary, or have `relate` on PATH; without it the uncompacted file is kept.
 Elevation comes from the IGN altimetry service (France only) and is cached in <cache_dir>.
 
@@ -47,6 +47,11 @@ SOFT = {"compacted", "fine_gravel", "gravel", "ground", "dirt", "earth", "grass"
 SKIP_SERVICE = {"driveway", "parking_aisle", "drive-through", "emergency_access"}
 PLACE_NODE = {"quarter", "neighbourhood", "suburb", "locality", "village", "town"}
 MAJOR_ROADS = {"motorway", "trunk", "primary", "motorway_link", "trunk_link", "primary_link"}
+CAR_ROADS = MAJOR_ROADS | {"secondary", "tertiary", "unclassified", "residential", "living_street", "service",
+                           "secondary_link", "tertiary_link", "road", "busway"}
+# OpenStreetMap often puts the light on the stop line and leaves the pedestrian crossing a few
+# metres away without a signal tag. The reach was checked against the City of Paris inventory.
+SIGNAL_REACH_M = 15
 BARRIERS = {"gate", "kissing_gate", "stile", "turnstile", "full-height_turnstile", "swing_gate", "cycle_barrier"}
 DEFAULT_BBOX = (44.78, -0.70, 44.94, -0.44)
 S, W, N, E = DEFAULT_BBOX
@@ -81,13 +86,41 @@ def cell(lat, lon, size=0.0005):
     return (int(lat / size), int(lon / size))
 
 
+def tag_values(tags, key):
+    return {v.strip() for v in (tags.get(key) or "").split(";") if v.strip()}
+
+
+def signal_status(p, reach=SIGNAL_REACH_M):
+    """Map each node that counts as a crossing or a traffic signal to [crossing, signal].
+
+    A node tagged only `crossing=*` counts as a crossing where it meets a car road or a railway.
+    A crossing without a signal tag counts as signalised when a tagged signal stands within
+    `reach` metres on the same car road.
+    """
+    on_traffic = set(p.major).union(*p.roads)
+    status = {}
+    for n, t in p.ntags.items():
+        crossing = t["highway_crossing"] or (t["crossing_tag"] and n in on_traffic)
+        if crossing or t["signal"]:
+            status[n] = [crossing, t["signal"]]
+    for refs in p.roads:
+        lights = [p.ntags[n]["loc"] for n in refs if p.ntags[n]["signal"]]
+        if not lights:
+            continue
+        for n in refs:
+            s = status.get(n)
+            if s and s[0] and not s[1] and any(hav(p.ntags[n]["loc"], q) <= reach for q in lights):
+                s[1] = True
+    return status
+
+
 # ------------------------------------------------------------------ 1. parse
 class Parse(osmium.SimpleHandler if osmium is not None else object):
     def __init__(self):
         super().__init__()
         self.ways, self.coords, self.ntags = [], {}, {}
         self.lamps, self.points, self.places, self.areas, self.nogo, self.tracks = [], [], [], [], [], []
-        self.barriers, self.major = {}, set()
+        self.barriers, self.major, self.roads = {}, set(), []
 
     def node(self, n):
         if not n.tags or not n.location.valid():
@@ -99,9 +132,14 @@ class Parse(osmium.SimpleHandler if osmium is not None else object):
         hw = t.get("highway")
         if t.get("barrier") in BARRIERS:
             self.barriers[n.id] = t["barrier"]
-        if hw in ("crossing", "traffic_signals"):
-            self.ntags[n.id] = {"highway": hw, "crossing": t.get("crossing") or t.get("crossing:markings") or "",
-                                "signals": t.get("crossing:signals", "")}
+        highways, crossings = tag_values(t, "highway"), tag_values(t, "crossing")
+        signal = ("traffic_signals" in highways or "traffic_signals" in crossings
+                  or t.get("crossing:signals") == "yes")
+        crossing_tag = bool(crossings - {"no"})
+        if signal or crossing_tag or "crossing" in highways:
+            self.ntags[n.id] = {"loc": (lat, lon), "signal": signal, "highway_crossing": "crossing" in highways,
+                                "crossing_tag": crossing_tag,
+                                "xtype": t.get("crossing") or t.get("crossing:markings") or ""}
         elif hw == "street_lamp":
             self.lamps.append((lat, lon))
         for label, k, v in (("Water", "amenity", "drinking_water"), ("Toilet", "amenity", "toilets"),
@@ -114,6 +152,11 @@ class Parse(osmium.SimpleHandler if osmium is not None else object):
     def way(self, w):
         t = w.tags
         hw = t.get("highway")
+        if hw in CAR_ROADS:
+            # An extract lists nodes before ways, so every crossing and signal tag is already known here.
+            tagged = [n.ref for n in w.nodes if n.ref in self.ntags]
+            if tagged:
+                self.roads.append(tagged)
         if hw in MAJOR_ROADS or t.get("railway") in ("tram", "rail", "light_rail"):
             # Not runnable, but a path that shares a node with one of these meets it at grade.
             self.major.update(n.ref for n in w.nodes)
@@ -183,6 +226,10 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
     log(f"parsed: {len(p.ways)} runnable ways, {len(p.lamps)} lamps, {len(p.areas)} green/sports areas "
         f"({sum(1 for a in p.areas if a['name'])} named), {len(p.nogo)} no-go rings, {len(p.tracks)} tracks, "
         f"{len(p.points)} point features, {len(p.places)} named localities")
+    status = signal_status(p)
+    log(f"{sum(c for c, _ in status.values())} crossings and {sum(s for _, s in status.values())} traffic signals, "
+        f"{sum(s and not p.ntags[n]['signal'] for n, (_, s) in status.items())} of them crossings within "
+        f"{SIGNAL_REACH_M} m of a tagged signal on the same road")
 
     use = Counter()
     for _, ns, _ in p.ways:
@@ -191,7 +238,7 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
         use[ns[0]] += 1
         use[ns[-1]] += 1
     junction_ids = {n for n, c in use.items()
-                    if c > 1 or n in p.ntags or n in p.barriers or n in p.major}
+                    if c > 1 or n in status or n in p.barriers or n in p.major}
 
     lamp_grid = defaultdict(list)
     for la, lo in p.lamps:
@@ -338,13 +385,11 @@ def build_graph(pbf: str, final: str, cache: str, bbox: tuple[float, float, floa
 
     junctions = []
     for n in used:
-        t = p.ntags.get(n, {})
-        signal = (t.get("highway") == "traffic_signals" or "traffic_signals" in t.get("crossing", "")
-                  or t.get("signals") == "yes")
+        crossing, signal = status.get(n, (False, False))
         junctions.append({"id": n, "lat": p.coords[n][0], "lon": p.coords[n][1], "ele": ele[n],
-                          "crossing": t.get("highway") == "crossing", "signal": signal,
-                          "xtype": t.get("crossing", ""), "banned": n in banned, "green": n in green,
-                          "major": n in p.major, "barrier": n in p.barriers})
+                          "crossing": crossing, "signal": signal,
+                          "xtype": p.ntags[n]["xtype"] if n in status else "", "banned": n in banned,
+                          "green": n in green, "major": n in p.major, "barrier": n in p.barriers})
     load("""UNWIND $rows AS r CREATE (:Junction {id: r.id, loc: point({latitude: r.lat, longitude: r.lon}),
     ele: r.ele, crossing: r.crossing, signal: r.signal, xtype: r.xtype, banned: r.banned, green: r.green,
     major: r.major, barrier: r.barrier})""", junctions)

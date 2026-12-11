@@ -8,7 +8,7 @@ Everything in this path runs inside the browser tab through Relate WebAssembly 1
 
 1. **Hill repeats in Paris, from a live Relate query:**
    [open Buttes-Chaumont hill repeats](https://statickzz.github.io/repeats/?app=1&q=Hill+repeats+at+Parc+des+Buttes-Chaumont).
-   Check that the badge reads `Browser · 19,997 nodes · OPFS` and that the climb shows `289 m`, `+32.3 m`, and `11.2%`. Expand `Graph query & Cypher proof` to see the hops and timings.
+   Check that the badge reads `Browser · 19,998 nodes · OPFS` and that the climb shows `289 m`, `+32.3 m`, and `11.2%`. Expand `Graph query & Cypher proof` to see the hops and timings.
 2. **Graph X-Ray:**
    [open Graph X-Ray](https://statickzz.github.io/repeats/?app=1&xray=1).
    It runs Cypher over `(:Block)-[:LINK {signal: true}]->(:Block)` to show the largest car-free running areas and the single traffic lights that split them. Click a numbered pin for details.
@@ -29,8 +29,8 @@ uv venv && uv pip install -e ".[agent,ui,test]"
 
 Open `http://127.0.0.1:8766` and try:
 
-- **10 km long run from Jardin du Luxembourg:** click `10 km long run from Jardin du Luxembourg with zero traffic lights`. The route has 0 traffic lights, and the classic shortest path shown for comparison crosses 32.
-- **Graph X-Ray on Paris (209,512 junctions) and Bordeaux (94,173 junctions):** click `Graph X-Ray` at the top right of the map. In Paris, the first bottleneck is the traffic light on Rue de Crimée, between the 35.8 km network around Parc de la Villette and 4.1 km along the Bassin de la Villette (39.9 km together). In Bordeaux, it is a light on Quai des Queyries, between 17.0 km on both banks of the Garonne and 3.5 km in Parc aux Angéliques (20.5 km together). The README section [For cities](README.md#for-cities) lists the top lights for both cities.
+- **10 km long run from Jardin du Luxembourg:** click `10 km long run from Jardin du Luxembourg with zero traffic lights`. The route has 0 traffic lights, and the classic shortest path shown for comparison crosses 8 in the graph. Against the City of Paris inventory, no official light stands within 25 m of the run's road crossings, and the classic path goes through 13 signalised intersections ([official check](README.md#check-against-official-traffic-light-data)).
+- **Graph X-Ray on Paris (209,519 junctions) and Bordeaux (94,175 junctions):** click `Graph X-Ray` at the top right of the map. In Paris, the first bottleneck is the traffic light on Rue de Crimée, between the 35.8 km network around Parc de la Villette and 4.1 km along the Bassin de la Villette (39.9 km together). In Bordeaux, it is a light on Quai des Queyries, between 17.0 km on both banks of the Garonne and 3.5 km in Parc aux Angéliques (20.5 km together). The README section [For cities](README.md#for-cities) lists the top lights for both cities.
 - **Automatic city switch:** while on Paris, send `4x4 min at 3:00/km in Bordaeux` (with the typo) or `4x4 min along Quai des Chartrons`. Fuzzy matching and Relate full-text indexes in both stores switch the app to Bordeaux, which computes the 1,333 m block and draws the riverfront stretch. No city or landmark list is hardcoded.
 - **Cypher console:** click `Cypher` in the chat header to query `data/paris.rl`, `data/bordeaux.rl`, or `data/runner_memory.rl`. Write and schema queries are refused with HTTP 400.
 - **MCP server (11 tools):** `.venv/bin/repeats --store data/paris.rl serve`.

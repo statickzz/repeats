@@ -22,3 +22,16 @@ of their sources:
 - Worldwide elevation data via Open-Meteo (CC BY 4.0), derived from Copernicus
   DEM (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018,
   provided under COPERNICUS by the European Union and ESA).
+
+Validation data
+
+scripts/check_official_signals.py downloads two official inventories at run
+time to check the graphs. They are not redistributed in this repository. The
+figures it reports in README.md contain information from:
+
+- "Signalisation lumineuse tricolore", Ville de Paris, made available under the
+  Open Database License (ODbL) 1.0.
+- "Carrefour à feux", Bordeaux Métropole, made available under the Licence
+  Ouverte / Open Licence.
+- Commune boundaries from geo.api.gouv.fr, made available under the Licence
+  Ouverte / Open Licence.
