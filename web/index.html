@@ -294,15 +294,15 @@
   }
   .mode-badge {
     font-size: 11px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 999px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 6px;
     background: var(--stone-100);
     color: var(--stone-600);
     white-space: nowrap;
   }
-  .mode-badge.local { background: var(--teal-50); color: var(--teal-700); }
-  .mode-badge.wasm { background: #eff6ff; color: var(--sky-700); }
+  .mode-badge.local { background: var(--stone-100); color: var(--stone-700); }
+  .mode-badge.wasm { background: var(--stone-100); color: var(--stone-700); }
   .chat-aside.collapsed .mode-badge,
   .chat-aside.collapsed .header-actions,
   .chat-aside.collapsed .chat-body,
@@ -340,14 +340,26 @@
   .zone-strip.visible, .memory-strip.visible { display: flex; }
   .memory-strip { background: #fff; font-size: 11.5px; }
   .mem-pill {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--teal-50);
-    color: var(--teal-800);
-    border: 1px solid #ccfbf1;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--stone-100);
+    color: var(--stone-700);
+    border: 1px solid var(--stone-200);
     font-weight: 500;
   }
-  .mem-pill.avoid { background: var(--red-50); color: var(--red-700); border-color: var(--red-200); }
+  .mem-pill::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--teal-700);
+    flex-shrink: 0;
+  }
+  .mem-pill.avoid { background: var(--stone-100); color: var(--stone-800); border-color: var(--stone-200); }
+  .mem-pill.avoid::before { background: var(--red-700); }
   .mem-clear {
     margin-left: auto;
     border: 0;
@@ -359,21 +371,33 @@
   }
   .mem-clear:hover { color: var(--stone-900); }
 
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--stone-200);
+    flex-wrap: wrap;
+  }
   .zone-btn {
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--stone-200);
-    background: #fff;
-    color: var(--stone-700);
+    padding: 3px 10px;
+    border-radius: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--stone-600);
     cursor: pointer;
+    transition: background 0.12s, color 0.12s, box-shadow 0.12s;
   }
+  .zone-btn:hover { color: var(--stone-900); }
   .zone-btn.active {
-    border-color: var(--teal-600);
-    background: var(--teal-50);
-    color: var(--teal-800);
+    background: #fff;
+    color: var(--stone-900);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
   }
 
   .chat-body {
@@ -646,14 +670,14 @@
   .followup-chip {
     font: inherit;
     font-size: 12px;
-    padding: 4px 10px;
-    border-radius: 999px;
+    padding: 4px 9px;
+    border-radius: 7px;
     border: 1px solid var(--stone-200);
     background: #fff;
     color: var(--stone-700);
     cursor: pointer;
   }
-  .followup-chip:hover { border-color: var(--teal-600); background: var(--teal-50); color: var(--teal-800); }
+  .followup-chip:hover { border-color: var(--stone-300); background: var(--stone-100); color: var(--stone-900); }
 
   .hops { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; line-height: 1.5; }
   .hop-node { font-size: 12px; font-weight: 600; color: var(--stone-900); }
@@ -1046,7 +1070,7 @@
   }
   .cypher-modal-title { font-size: 14.5px; font-weight: 700; color: var(--stone-900); display: flex; align-items: center; gap: 8px; }
   .cypher-modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
-  .cypher-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .cypher-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--stone-200); align-self: flex-start; flex-wrap: wrap; }
   .cypher-presets { display: flex; flex-wrap: wrap; gap: 6px; }
   .cypher-editor {
     width: 100%;
@@ -1222,7 +1246,7 @@
 
       <div id="zone-bar" class="zone-strip">
         <span id="zone-label" style="color:var(--stone-600);font-weight:600">City:</span>
-        <div id="zone-buttons" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        <div id="zone-buttons" class="seg-group"></div>
       </div>
 
       <div id="memory-bar" class="memory-strip" aria-label="Relate runner memory">
@@ -3085,6 +3109,10 @@ function renderSimulationResult(sim, openPanel = false) {
     xrayActive = true;
     $('xray-btn').classList.add('active');
     $('xray-panel').classList.add('open');
+    if (!lastXrayData) {
+      $('xray-summary').textContent = 'Live Relate What-If simulation (click Graph X-Ray for all bottlenecks)';
+      updateSimButtonState();
+    }
   }
 
   const bounds = [];
