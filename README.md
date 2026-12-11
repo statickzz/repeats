@@ -127,7 +127,7 @@ python3 scripts/browser_e2e.py   # headless Chromium test of Relate WebAssembly 
 
 ## How it uses Relate
 
-- **Two kinds of embedded stores:**
+- **Relate mode (single file):** single-file `.rl` stores compacted with `relate clone` let us commit full 303,000-junction city graphs straight into Git so judges run millisecond queries with no server or build step, while keeping read-only city files separate from writable runner memory:
   - Read-only city graphs committed to the repo: Paris ([data/paris.rl](data/paris.rl), 35 MB, 209,519 junctions, 3,775 km of uninterrupted segments) and Bordeaux ([data/bordeaux.rl](data/bordeaux.rl), 18 MB, 94,175 junctions).
   - A writable runner memory graph (`data/runner_memory.rl` locally, `opfs://repeats-memory` in the browser) holding `(:Runner)-[:PREFERS]->(:Preference)`, `[:AVOIDS]`, and `[:LOGGED]`.
 - **Relate features used:** point indexes and `point.distance`, full-text indexes with accent folding and fuzzy matching, `SHORTEST 1` path search, quantified path patterns, `CALL` subqueries, explicit rolled-back transactions for What-If simulations (`autocommit = False` and `rollback()` in an isolated in-memory Relate store locally so the committed `.rl` stores stay read-only and bit-for-bit untouched; `db.begin()` and `db.rollback()` directly in Relate WebAssembly 1.6.0), `MERGE` writes for memory, the Python embedded client, `relate clone` compaction (150 MB down to 35 MB for Paris), and the WebAssembly build with OPFS storage.
